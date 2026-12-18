@@ -1,0 +1,566 @@
+using System;
+using System.Collections.Generic;
+using Zan.Pdf;
+using Zan.Office.Core;
+using Zan.Docx;
+using Zan.TextLayout;
+
+namespace Zan.Office.Pdf;
+
+// 段落 run 在分片平文本中的字节范围 + 有效格式（用于混排还原）。
+class DocPdfRunSpan {
+    public int byteStart;
+    public int byteEnd;
+    public DocRunFormat fmt;
+    public bool isHyperlink;
+    public string hyperlinkUrl;
+    public bool isMath;
+
+    public DocPdfRunSpan(int s, int e, DocRunFormat f, bool link, string url, bool math) {
+        this.byteStart = s;
+        this.byteEnd = e;
+        this.fmt = f;
+        this.isHyperlink = link;
+        this.hyperlinkUrl = url == null ? "" : url;
+        this.isMath = math;
+    }
+}
+
+class DocPdfFootnoteTracker {
+    public List<int> fnPage;
+    public List<List<LayoutLine>> fnLines;
+    public List<double> fnHeights;
+    public List<double> pageFnReserved;
+    public double fnPt;
+    public double lineAdv;
+    public double asc;
+    private Dictionary<int, List<int>> fnByPara;
+    private Dictionary<int, int> fnById;
+    private Dictionary<int, List<int>> fnByPage;
+    private int assignedCount;
+
+    public DocPdfFootnoteTracker(DocDocument doc, double contentW) {
+        this.fnPage = new List<int>();
+        this.fnLines = new List<List<LayoutLine>>();
+        this.fnHeights = new List<double>();
+        this.pageFnReserved = new List<double>();
+        this.pageFnReserved.Add(0.0);
+        this.fnByPara = new Dictionary<int, List<int>>();
+        this.fnById = new Dictionary<int, int>();
+        this.fnByPage = new Dictionary<int, List<int>>();
+        this.assignedCount = 0;
+        this.fnPt = 9.0;
+        PdfFontMetrics fm = new PdfFontMetrics(this.fnPt, false);
+        ParagraphStyle st = new ParagraphStyle();
+        st.lineSpacing = 1.2;
+        this.lineAdv = TextLayoutEngine.LineAdvance(fm, st);
+        this.asc = fm.Ascent();
+        if (doc != null && doc.footnotes != null) {
+            for (int i = 0; i < doc.footnotes.Count; i = i + 1) {
+                DocFootnote fn = doc.footnotes[i];
+                string txt = "[" + fn.id.ToString() + "] " + (fn.text == null ? "" : fn.text);
+                List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(txt, fm, st, contentW);
+                this.fnPage.Add(0 - 1);
+                this.fnLines.Add(lines);
+                this.fnHeights.Add(lines.Count * this.lineAdv);
+                List<int> pb = null;
+                if (!this.fnByPara.TryGetValue(fn.paraIndex, out pb) || pb == null) {
+                    pb = new List<int>();
+                    this.fnByPara[fn.paraIndex] = pb;
+                }
+                pb.Add(i);
+                if (!this.fnById.ContainsKey(fn.id)) {
+                    this.fnById[fn.id] = i;
+                }
+            }
+        }
+    }
+
+    public void EnsurePageSlot(int pageIdx) {
+        while (this.pageFnReserved.Count <= pageIdx) {
+            this.pageFnReserved.Add(0.0);
+        }
+    }
+
+    public double PageBottomLimit(int pageIdx, double contentBottom) {
+        if (pageIdx >= 0 && pageIdx < this.pageFnReserved.Count) {
+            double r = this.pageFnReserved[pageIdx];
+            if (r > 0.0) { return contentBottom - r; }
+        }
+        return contentBottom;
+    }
+
+    private void RecordPageAssignment(int fnIdx, int pageIdx) {
+        this.fnPage[fnIdx] = pageIdx;
+        this.assignedCount = this.assignedCount + 1;
+        List<int> pgBucket = null;
+        if (!this.fnByPage.TryGetValue(pageIdx, out pgBucket) || pgBucket == null) {
+            pgBucket = new List<int>();
+            this.fnByPage[pageIdx] = pgBucket;
+        }
+        pgBucket.Add(fnIdx);
+        bool firstOnPage = this.pageFnReserved[pageIdx] <= 0.1;
+        double extra = firstOnPage ? 16.0 : 0.0;
+        this.pageFnReserved[pageIdx] = this.pageFnReserved[pageIdx] + extra + this.fnHeights[fnIdx];
+    }
+
+    public double MeasureParaFootnotes(DocDocument doc, int paraIdx) {
+        if (doc == null || doc.footnotes == null || doc.footnotes.Count == 0) { return 0.0; }
+        List<int> bucket = null;
+        if (!this.fnByPara.TryGetValue(paraIdx, out bucket) || bucket == null) { return 0.0; }
+        double h = 0.0;
+        for (int k = 0; k < bucket.Count; k = k + 1) {
+            int i = bucket[k];
+            if (this.fnPage[i] < 0) {
+                h = h + this.fnHeights[i];
+            }
+        }
+        return h;
+    }
+
+    public void AssignParaFootnotesToPage(DocDocument doc, int paraIdx, int pageIdx) {
+        if (doc == null || doc.footnotes == null || doc.footnotes.Count == 0) { return; }
+        List<int> bucket = null;
+        if (!this.fnByPara.TryGetValue(paraIdx, out bucket) || bucket == null) { return; }
+        this.EnsurePageSlot(pageIdx);
+        for (int k = 0; k < bucket.Count; k = k + 1) {
+            int i = bucket[k];
+            if (this.fnPage[i] < 0) {
+                this.RecordPageAssignment(i, pageIdx);
+            }
+        }
+    }
+
+    public double MeasureFootnotesByIds(DocDocument doc, List<int> fnIds, int pageIdx) {
+        if (doc == null || doc.footnotes == null || fnIds == null || fnIds.Count == 0) { return 0.0; }
+        double h = 0.0;
+        bool hasAny = false;
+        for (int j = 0; j < fnIds.Count; j = j + 1) {
+            int i = 0;
+            if (this.fnById.TryGetValue(fnIds[j], out i) && this.fnPage[i] < 0) {
+                h = h + this.fnHeights[i];
+                hasAny = true;
+            }
+        }
+        if (hasAny) {
+            this.EnsurePageSlot(pageIdx);
+            if (this.pageFnReserved[pageIdx] <= 0.1) { h = h + 16.0; }
+        }
+        return h;
+    }
+
+    public void AssignFootnotesByIdsToPage(DocDocument doc, List<int> fnIds, int pageIdx) {
+        if (doc == null || doc.footnotes == null || fnIds == null || fnIds.Count == 0) { return; }
+        this.EnsurePageSlot(pageIdx);
+        for (int j = 0; j < fnIds.Count; j = j + 1) {
+            int i = 0;
+            if (this.fnById.TryGetValue(fnIds[j], out i) && this.fnPage[i] < 0) {
+                this.RecordPageAssignment(i, pageIdx);
+            }
+        }
+    }
+
+    public List<int> CollectPageFootnotes(int pageIdx, bool includeOrphans, out double blockH) {
+        blockH = 0.0;
+        List<int> res = new List<int>();
+        List<int> pgBucket = null;
+        if (this.fnByPage.TryGetValue(pageIdx, out pgBucket) && pgBucket != null) {
+            for (int k = 0; k < pgBucket.Count; k = k + 1) {
+                int fi = pgBucket[k];
+                res.Add(fi);
+                blockH = blockH + this.fnHeights[fi];
+            }
+        }
+        if (includeOrphans && this.assignedCount < this.fnPage.Count) {
+            for (int fi = 0; fi < this.fnPage.Count; fi = fi + 1) {
+                if (this.fnPage[fi] < 0) {
+                    res.Add(fi);
+                    blockH = blockH + this.fnHeights[fi];
+                }
+            }
+        }
+        return res;
+    }
+}
+
+// 段落分页分片（按 DocBreakKind.Page / Column 或 '\f' 切分）。
+class DocPdfParaSegment {
+    public string text;
+    public List<DocPdfRunSpan> spans;
+    public bool pageBreakBefore;
+    public bool colBreakBefore;
+    public HAlign align;
+    public List<double> tabStops;
+
+    public DocPdfParaSegment(bool pb) {
+        this.text = "";
+        this.spans = new List<DocPdfRunSpan>();
+        this.pageBreakBefore = pb;
+        this.colBreakBefore = false;
+        this.align = HAlign.Left;
+        this.tabStops = null;
+    }
+}
+
+// 表格单元格内嵌图片布局事实。
+class DocPdfCellImage {
+    public double relX;
+    public double relY;
+    public double w;
+    public double h;
+    public DocImageAsset asset;
+    public string label;
+
+    public DocPdfCellImage(double x, double y, double w, double h, DocImageAsset asset, string label) {
+        this.relX = x;
+        this.relY = y;
+        this.w = w;
+        this.h = h;
+        this.asset = asset;
+        this.label = label;
+    }
+}
+
+// 表格单元格内嵌嵌套子表布局事实。
+class DocPdfCellNestedTable {
+    public double relY;
+    public List<List<DocPdfCellLayout>> rows;
+    public List<double> rowHs;
+    public double totalH;
+    public double padX;
+
+    public DocPdfCellNestedTable(double padX) {
+        this.relY = 0.0;
+        this.rows = new List<List<DocPdfCellLayout>>();
+        this.rowHs = new List<double>();
+        this.totalH = 0.0;
+        this.padX = padX;
+    }
+}
+
+// 表格单元格预处理布局事实。
+class DocPdfCellLayout {
+    public double topInset;
+    public int colIdx;
+    public double x;
+    public double w;
+    public List<List<LayoutLine>> paraLines;
+    public List<DocPdfParaSegment> paraSegs;
+    public List<double> paraFontPts;
+    public List<double> paraLineAdvs;
+    public List<double> paraOffsets;
+    public List<DocPdfCellImage> cellImages;
+    // 指向 RenderTable 作用域 nestedArena 的索引，打破 DocPdfCellLayout <-> DocPdfCellNestedTable ARC 强引用环。
+    public List<int> nestedTableIds;
+    public double totalHeight;
+    public double contentHeight;
+    public double spanH;
+    public bool suppressMerged;
+    public Argb shading;
+    public string vAlign;
+    public bool hasTopB; public PdfColor topCol; public double topPt; public bool topDash;
+    public bool hasBotB; public PdfColor botCol; public double botPt; public bool botDash;
+    public bool hasLeftB; public PdfColor leftCol; public double leftPt; public bool leftDash;
+    public bool hasRightB; public PdfColor rightCol; public double rightPt; public bool rightDash;
+
+    public DocPdfCellLayout(int col, double x, double w) {
+        this.colIdx = col;
+        this.x = x;
+        this.w = w;
+        this.paraLines = new List<List<LayoutLine>>();
+        this.paraSegs = new List<DocPdfParaSegment>();
+        this.paraFontPts = new List<double>();
+        this.paraLineAdvs = new List<double>();
+        this.paraOffsets = new List<double>();
+        this.cellImages = new List<DocPdfCellImage>();
+        this.nestedTableIds = new List<int>();
+        this.totalHeight = 0.0;
+        this.contentHeight = 0.0;
+        this.spanH = 0.0;
+        this.suppressMerged = false;
+        this.shading = Argb.None();
+        this.vAlign = "";
+        PdfColor defB = PdfColor.FromRgb(136, 136, 136);
+        this.hasTopB = true; this.topCol = defB; this.topPt = 0.5; this.topDash = false;
+        this.hasBotB = true; this.botCol = defB; this.botPt = 0.5; this.botDash = false;
+        this.hasLeftB = true; this.leftCol = defB; this.leftPt = 0.5; this.leftDash = false;
+        this.hasRightB = true; this.rightCol = defB; this.rightPt = 0.5; this.rightDash = false;
+    }
+
+    public DocPdfCellLayout ShallowClone() {
+        DocPdfCellLayout c = new DocPdfCellLayout(this.colIdx, this.x, this.w);
+        c.topInset = this.topInset;
+        c.paraLines = this.paraLines;
+        c.paraSegs = this.paraSegs;
+        c.paraFontPts = this.paraFontPts;
+        c.paraLineAdvs = this.paraLineAdvs;
+        c.paraOffsets = this.paraOffsets;
+        c.cellImages = this.cellImages;
+        c.nestedTableIds = this.nestedTableIds;
+        c.totalHeight = this.totalHeight;
+        c.contentHeight = this.contentHeight;
+        c.spanH = this.spanH;
+        c.suppressMerged = this.suppressMerged;
+        c.shading = this.shading;
+        c.vAlign = this.vAlign;
+        c.hasTopB = this.hasTopB; c.topCol = this.topCol; c.topPt = this.topPt; c.topDash = this.topDash;
+        c.hasBotB = this.hasBotB; c.botCol = this.botCol; c.botPt = this.botPt; c.botDash = this.botDash;
+        c.hasLeftB = this.hasLeftB; c.leftCol = this.leftCol; c.leftPt = this.leftPt; c.leftDash = this.leftDash;
+        c.hasRightB = this.hasRightB; c.rightCol = this.rightCol; c.rightPt = this.rightPt; c.rightDash = this.rightDash;
+        return c;
+    }
+}
+
+// 多栏流式排版状态（页/栏游标与分隔线高度追踪）。
+class DocPdfFlowState {
+    public double pageW;
+    public double pageH;
+    public double mLeft;
+    public double mTop;
+    public double mBottom;
+    public double contentW;
+    public double contentBottom;
+    public int colCount;
+    public double colW;
+    public double colGap;
+    public bool colSep;
+    public int curCol;
+    public double curY;
+    public double previousAfter;
+    public List<int> pageMaxCol;
+    public List<double> pageMaxY;
+    public List<double> pageWList;
+    public List<double> pageHList;
+    public List<double> pageMLeftList;
+    public List<double> pageMTopList;
+    public List<double> pageMBottomList;
+    public List<double> pageContentWList;
+    public List<double> pageContentBottomList;
+    public List<int> pageColCountList;
+    public List<double> pageColWList;
+    public List<double> pageColGapList;
+    public List<bool> pageColSepList;
+    public List<double> pageColTopYList;
+    // 当前分栏段的独立栏顶起点与每段栏分隔线记录，避免同页连续多栏分节互相覆盖。
+    public double curColTopY;
+    public List<int> bandPageIdx;
+    public List<double> bandMLeft;
+    public List<double> bandColW;
+    public List<double> bandColGap;
+    public List<int> bandColCount;
+    public List<int> bandMaxCol;
+    public List<double> bandTopY;
+    public List<double> bandBottomY;
+    public List<bool> bandHasSep;
+    public int activeBandIdx;
+
+    public DocPdfFlowState(double pw, double ph, double ml, double mt, double cw, double cb,
+        int cols, double colw, double gap, bool sep) {
+        this.pageW = pw;
+        this.pageH = ph;
+        this.mLeft = ml;
+        this.mTop = mt;
+        this.mBottom = ph - cb;
+        if (this.mBottom < 0.0) { this.mBottom = 0.0; }
+        this.contentW = cw;
+        this.contentBottom = cb;
+        this.colCount = cols > 1 ? cols : 1;
+        this.colW = colw;
+        this.colGap = gap;
+        this.colSep = sep;
+        this.curCol = 0;
+        this.curY = mt;
+        this.curColTopY = mt;
+        this.pageMaxCol = new List<int>();
+        this.pageMaxY = new List<double>();
+        this.pageWList = new List<double>();
+        this.pageHList = new List<double>();
+        this.pageMLeftList = new List<double>();
+        this.pageMTopList = new List<double>();
+        this.pageMBottomList = new List<double>();
+        this.pageContentWList = new List<double>();
+        this.pageContentBottomList = new List<double>();
+        this.pageColCountList = new List<int>();
+        this.pageColWList = new List<double>();
+        this.pageColGapList = new List<double>();
+        this.pageColSepList = new List<bool>();
+        this.pageColTopYList = new List<double>();
+        this.bandPageIdx = new List<int>();
+        this.bandMLeft = new List<double>();
+        this.bandColW = new List<double>();
+        this.bandColGap = new List<double>();
+        this.bandColCount = new List<int>();
+        this.bandMaxCol = new List<int>();
+        this.bandTopY = new List<double>();
+        this.bandBottomY = new List<double>();
+        this.bandHasSep = new List<bool>();
+        this.activeBandIdx = 0 - 1;
+        this.pageMaxCol.Add(0);
+        this.pageMaxY.Add(mt);
+        this.pageWList.Add(pw);
+        this.pageHList.Add(ph);
+        this.pageMLeftList.Add(ml);
+        this.pageMTopList.Add(mt);
+        this.pageMBottomList.Add(this.mBottom);
+        this.pageContentWList.Add(cw);
+        this.pageContentBottomList.Add(cb);
+        this.pageColCountList.Add(this.colCount);
+        this.pageColWList.Add(colw);
+        this.pageColGapList.Add(gap);
+        this.pageColSepList.Add(sep);
+        this.pageColTopYList.Add(mt);
+        this.StartBand(0, mt);
+    }
+
+    public void StartBand(int pIdx, double topY) {
+        this.curColTopY = topY;
+        this.bandPageIdx.Add(pIdx);
+        this.bandMLeft.Add(this.mLeft);
+        this.bandColW.Add(this.colW);
+        this.bandColGap.Add(this.colGap);
+        this.bandColCount.Add(this.colCount);
+        this.bandMaxCol.Add(0);
+        this.bandTopY.Add(topY);
+        this.bandBottomY.Add(topY);
+        this.bandHasSep.Add(this.colSep);
+        this.activeBandIdx = this.bandPageIdx.Count - 1;
+    }
+
+    public double PageWAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageWList.Count) ? this.pageWList[pIdx] : this.pageW; }
+    public double PageHAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageHList.Count) ? this.pageHList[pIdx] : this.pageH; }
+    public double MLeftAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageMLeftList.Count) ? this.pageMLeftList[pIdx] : this.mLeft; }
+    public double MTopAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageMTopList.Count) ? this.pageMTopList[pIdx] : this.mTop; }
+    public double MBottomAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageMBottomList.Count) ? this.pageMBottomList[pIdx] : this.mBottom; }
+    public double ContentWAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageContentWList.Count) ? this.pageContentWList[pIdx] : this.contentW; }
+    public double ContentBottomAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageContentBottomList.Count) ? this.pageContentBottomList[pIdx] : this.contentBottom; }
+    public int ColCountAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageColCountList.Count) ? this.pageColCountList[pIdx] : this.colCount; }
+    public double ColWAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageColWList.Count) ? this.pageColWList[pIdx] : this.colW; }
+    public double ColGapAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageColGapList.Count) ? this.pageColGapList[pIdx] : this.colGap; }
+    public bool ColSepAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageColSepList.Count) ? this.pageColSepList[pIdx] : this.colSep; }
+    public double ColTopYAt(int pIdx) { return (pIdx >= 0 && pIdx < this.pageColTopYList.Count) ? this.pageColTopYList[pIdx] : this.mTop; }
+
+    public double ColX() {
+        return this.mLeft + this.curCol * (this.colW + this.colGap);
+    }
+
+    public void EnsurePage(int pIdx) {
+        while (this.pageMaxCol.Count <= pIdx) {
+            this.pageMaxCol.Add(0);
+            this.pageMaxY.Add(this.mTop);
+            this.pageWList.Add(this.pageW);
+            this.pageHList.Add(this.pageH);
+            this.pageMLeftList.Add(this.mLeft);
+            this.pageMTopList.Add(this.mTop);
+            this.pageMBottomList.Add(this.mBottom);
+            this.pageContentWList.Add(this.contentW);
+            this.pageContentBottomList.Add(this.contentBottom);
+            this.pageColCountList.Add(this.colCount);
+            this.pageColWList.Add(this.colW);
+            this.pageColGapList.Add(this.colGap);
+            this.pageColSepList.Add(this.colSep);
+            this.pageColTopYList.Add(this.mTop);
+        }
+    }
+
+    public void SyncCurrentPageCols(int pIdx, double topY) {
+        this.EnsurePage(pIdx);
+        // 仅当当前页尚未记录多栏内容时，允许连续分节更新本页分栏几何与栏顶起点。
+        if (this.pageMaxCol[pIdx] < 1) {
+            this.pageColCountList[pIdx] = this.colCount;
+            this.pageColWList[pIdx] = this.colW;
+            this.pageColGapList[pIdx] = this.colGap;
+            this.pageColSepList[pIdx] = this.colSep;
+            this.pageColTopYList[pIdx] = topY;
+        }
+    }
+
+    public void RecordUsage(int pIdx, double bottomY) {
+        this.EnsurePage(pIdx);
+        if (this.curCol > this.pageMaxCol[pIdx]) { this.pageMaxCol[pIdx] = this.curCol; }
+        if (bottomY > this.pageMaxY[pIdx]) { this.pageMaxY[pIdx] = bottomY; }
+        if (this.activeBandIdx >= 0 && this.activeBandIdx < this.bandPageIdx.Count
+            && this.bandPageIdx[this.activeBandIdx] == pIdx) {
+            if (this.curCol > this.bandMaxCol[this.activeBandIdx]) {
+                this.bandMaxCol[this.activeBandIdx] = this.curCol;
+            }
+            if (bottomY > this.bandBottomY[this.activeBandIdx]) {
+                this.bandBottomY[this.activeBandIdx] = bottomY;
+            }
+        }
+    }
+
+    public void AdvanceColumnOrPage(PdfCanvas canvas, DocPdfFootnoteTracker fnTracker) {
+        if (this.curCol + 1 < this.colCount) {
+            this.curCol = this.curCol + 1;
+            this.curY = this.curColTopY;
+            return;
+        }
+        canvas.AddPage(this.pageW, this.pageH);
+        int pIdx = canvas.PageCount() - 1;
+        if (fnTracker != null) { fnTracker.EnsurePageSlot(pIdx); }
+        this.EnsurePage(pIdx);
+        this.curCol = 0;
+        this.curY = this.mTop;
+        this.StartBand(pIdx, this.mTop);
+    }
+
+    public void BreakPage(PdfCanvas canvas, DocPdfFootnoteTracker fnTracker) {
+        canvas.AddPage(this.pageW, this.pageH);
+        int pIdx = canvas.PageCount() - 1;
+        if (fnTracker != null) { fnTracker.EnsurePageSlot(pIdx); }
+        this.EnsurePage(pIdx);
+        this.curCol = 0;
+        this.curY = this.mTop;
+        this.StartBand(pIdx, this.mTop);
+    }
+
+    public void ApplySection(DocPageSetup ps) {
+        PdfPageSize a4 = PdfPageSize.A4();
+        double pw = ps != null && ps.pageW > 0 ? Units.PointsFromTwips(ps.pageW) : a4.Width;
+        double ph = ps != null && ps.pageH > 0 ? Units.PointsFromTwips(ps.pageH) : a4.Height;
+        if (pw < 144.0) { pw = a4.Width; }
+        if (ph < 144.0) { ph = a4.Height; }
+        double ml = ps != null ? Units.PointsFromTwips(ps.marginLeft) : 72.0;
+        double mr = ps != null ? Units.PointsFromTwips(ps.marginRight) : 72.0;
+        double mt = ps != null ? Units.PointsFromTwips(ps.marginTop) : 72.0;
+        double mb = ps != null ? Units.PointsFromTwips(ps.marginBottom) : 72.0;
+        if (ml < 0.0) { ml = 0.0; }
+        if (mr < 0.0) { mr = 0.0; }
+        if (mt < 0.0) { mt = 0.0; }
+        if (mb < 0.0) { mb = 0.0; }
+        if (pw - ml - mr < 72.0) {
+            double fallbackH = (pw - 72.0) * 0.5;
+            if (fallbackH > 36.0) { fallbackH = 36.0; }
+            if (fallbackH < 0.0) { fallbackH = 0.0; }
+            ml = fallbackH;
+            mr = fallbackH;
+        }
+        if (ph - mt - mb < 72.0) {
+            double fallbackV = (ph - 72.0) * 0.5;
+            if (fallbackV > 36.0) { fallbackV = 36.0; }
+            if (fallbackV < 0.0) { fallbackV = 0.0; }
+            mt = fallbackV;
+            mb = fallbackV;
+        }
+        double cw = pw - ml - mr;
+        double cb = ph - mb;
+        int cc = ps != null ? ps.ColumnCount() : 1;
+        double cg = cc > 1 ? Units.PointsFromTwips(ps.ColumnGapTwips()) : 0.0;
+        if (cg < 0.0) { cg = 0.0; }
+        double colW2 = cc > 1 ? (cw - (cc - 1) * cg) / cc : cw;
+        if (colW2 < 24.0) { cc = 1; cg = 0.0; colW2 = cw; }
+        this.pageW = pw;
+        this.pageH = ph;
+        this.mLeft = ml;
+        this.mTop = mt;
+        this.mBottom = mb;
+        this.contentW = cw;
+        this.contentBottom = cb;
+        this.colCount = cc;
+        this.colW = colW2;
+        this.colGap = cg;
+        this.colSep = ps != null && ps.colSep && cc > 1;
+    }
+}
+
+// 文字文档（DocDocument）→ PDF 导出器（纯 headless）。
