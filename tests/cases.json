@@ -1,0 +1,7 @@
+{
+  "office_pdf_export": {
+    "arc": true,
+    "out": "tests/conformance/office_pdf_export.out",
+    "src": "tests/conformance/office_pdf_export.zan"
+  }
+}
