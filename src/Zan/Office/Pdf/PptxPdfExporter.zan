@@ -1554,6 +1554,7 @@ public static class PptxPdfExporter {
                 }
             }
         } catch (XmlException) {
+            // best-effort: ignore non-fatal fallback/cleanup failure
         }
         return vis;
     }

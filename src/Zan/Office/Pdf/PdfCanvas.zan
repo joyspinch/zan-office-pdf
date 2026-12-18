@@ -1455,15 +1455,15 @@ public class PdfCanvas {
             }
             System.IO.File.Move(tmpPath, path);
             if (movedBak && System.IO.File.Exists(bakPath)) {
-                try { System.IO.File.Delete(bakPath); } catch (Exception) { }
+                try { System.IO.File.Delete(bakPath); } catch (Exception) { /* best-effort: ignore temp/backup cleanup failure */ }
             }
             return true;
         } catch (Exception ex) {
             if (movedBak && !System.IO.File.Exists(path) && System.IO.File.Exists(bakPath)) {
-                try { System.IO.File.Move(bakPath, path); } catch (Exception) { }
+                try { System.IO.File.Move(bakPath, path); } catch (Exception) { /* best-effort: ignore backup restore failure */ }
             }
             if (System.IO.File.Exists(tmpPath)) {
-                try { System.IO.File.Delete(tmpPath); } catch (Exception) { }
+                try { System.IO.File.Delete(tmpPath); } catch (Exception) { /* best-effort: ignore temp/backup cleanup failure */ }
             }
             errorOut = ex.Message;
             return false;
@@ -1492,15 +1492,15 @@ public class PdfCanvas {
             }
             System.IO.File.Move(tmpPath, path);
             if (movedBak && System.IO.File.Exists(bakPath)) {
-                try { System.IO.File.Delete(bakPath); } catch (Exception) { }
+                try { System.IO.File.Delete(bakPath); } catch (Exception) { /* best-effort: ignore temp/backup cleanup failure */ }
             }
             return true;
         } catch (Exception ex) {
             if (movedBak && !System.IO.File.Exists(path) && System.IO.File.Exists(bakPath)) {
-                try { System.IO.File.Move(bakPath, path); } catch (Exception) { }
+                try { System.IO.File.Move(bakPath, path); } catch (Exception) { /* best-effort: ignore backup restore failure */ }
             }
             if (System.IO.File.Exists(tmpPath)) {
-                try { System.IO.File.Delete(tmpPath); } catch (Exception) { }
+                try { System.IO.File.Delete(tmpPath); } catch (Exception) { /* best-effort: ignore temp/backup cleanup failure */ }
             }
             errorOut = ex.Message;
             return false;
