@@ -658,6 +658,7 @@ public class PdfCanvas {
             PdfTtfFontData font = resolver.Resolve(cp, out firstGid, out synthBold, out fbSlot);
             if (font != null) {
                 PdfTtfUsage usage = this.GetOrCreateUsage(font);
+                if (usage == null) { i = i + 1; continue; }
                 StringBuilder hex = new StringBuilder();
                 double segW = 0.0;
                 bool useFirst = true;
@@ -900,6 +901,7 @@ public class PdfCanvas {
             PdfTtfFontData font = PdfTtfRegistry.ResolveFont("", "", cp, false, false, out synthBold, out fbSlot);
             if (font != null) {
                 PdfTtfUsage usage = this.GetOrCreateUsage(font);
+                if (usage == null) { i = i + 1; continue; }
                 StringBuilder hex = new StringBuilder();
                 double segW = 0.0;
                 while (i < text.Length) {

@@ -521,8 +521,9 @@ public class PdfTtfFontData {
                     if (PdfTtfFontData.ReadI16(gHdr, 0) >= 0) { continue; }
                     compData = gHdr;
                     if (gLen > (long)readLen) {
-                        compData = PdfTtfFontData.ReadExact(fs, this.glyfTableOffset + gStart, (int)gLen);
-                        if (compData == null) { return null; }
+                        byte[] fullComp = PdfTtfFontData.ReadExact(fs, this.glyfTableOffset + gStart, (int)gLen);
+                        if (fullComp == null) { return null; }
+                        compData = fullComp;
                     }
                     compLimit = compData.Length;
                 }
