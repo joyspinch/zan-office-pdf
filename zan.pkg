@@ -5,15 +5,16 @@ description = "Headless Office-to-PDF exporter for Zan (Xlsx/Docx/Pptx -> PDF 1.
 author = "Zan Team"
 license = "MIT"
 catalog = "Zan.Office.Pdf"
+capabilities = ["File", "Native", "Process", "Registry"]
 
 [dependencies]
-Zan.Docx = "^1.0.0"
-Zan.Drawing = "^1.0.0"
-Zan.IO = "^1.0.0"
-Zan.Office.Core = "^1.0.0"
-Zan.Office.Format = "^1.0.0"
-Zan.Pdf = "^1.0.0"
-Zan.Pptx = "^1.0.0"
-Zan.TextLayout = "^1.0.0"
-Zan.Xlsx = "^1.0.0"
-Zan.Xml = "^1.0.0"
+Zan.Docx = { version = "^1.0.0", source = "github:joyspinch/zan-docx#main" }
+Zan.Drawing = { version = "^1.0.0", source = "github:joyspinch/zan-drawing#main" }
+Zan.IO = { version = "^1.0.0", source = "github:joyspinch/zan-io#main" }
+Zan.Office.Core = { version = "^1.0.0", source = "github:joyspinch/zan-office-core#main" }
+Zan.Office.Format = { version = "^1.0.0", source = "github:joyspinch/zan-office-format#main" }
+Zan.Pdf = { version = "^1.0.0", source = "github:joyspinch/zan-pdf#main" }
+Zan.Pptx = { version = "^1.0.0", source = "github:joyspinch/zan-pptx#main" }
+Zan.TextLayout = { version = "^1.0.0", source = "github:joyspinch/zan-textlayout#main" }
+Zan.Xlsx = { version = "^1.0.0", source = "github:joyspinch/zan-xlsx#main" }
+Zan.Xml = { version = "^1.0.0", source = "github:joyspinch/zan-xml#main" }
