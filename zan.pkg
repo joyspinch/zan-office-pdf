@@ -5,7 +5,7 @@ description = "Headless Office-to-PDF exporter for Zan (Xlsx/Docx/Pptx -> PDF 1.
 author = "Zan Team"
 license = "MIT"
 catalog = "Zan.Office.Pdf"
-capabilities = ["File", "Native"]
+capabilities = ["File"]
 
 [dependencies]
 Zan.Docx = { version = "^1.0.0", source = "github:joyspinch/zan-docx#main" }
