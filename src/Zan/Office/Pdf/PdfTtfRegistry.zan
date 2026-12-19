@@ -1192,8 +1192,12 @@ public static class PdfTtfRegistry {
             return new string[] { "/System/Library/Fonts/Supplemental/Kaiti.ttc" };
         }
         if (normFam == "msyh" || normFam == "simhei" || normFam == "dengxian") {
-            fallbackPs = "PingFangSC";
-            return new string[] { "/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Light.ttc" };
+            if (bold) {
+                fallbackPs = "STHeitiSC-Medium";
+                return new string[] { "/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc", "/System/Library/Fonts/STHeiti Light.ttc" };
+            }
+            fallbackPs = "STHeitiSC-Light";
+            return new string[] { "/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Light.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc" };
         }
         if (normFam == "times" || normFam == "cambria" || normFam == "georgia") {
             if (bold && italic) { fallbackPs = "TimesNewRomanPS-BoldItalicMT"; return new string[] { "/System/Library/Fonts/Supplemental/Times New Roman Bold Italic.ttf" }; }
@@ -1403,6 +1407,7 @@ public static class PdfTtfRegistry {
             string[] cjkCandidates = new string[] {
                 "/System/Library/Fonts/PingFang.ttc",
                 "/System/Library/Fonts/STHeiti Light.ttc",
+                "/System/Library/Fonts/Hiragino Sans GB.ttc",
                 "/System/Library/Fonts/Supplemental/Songti.ttc",
                 "/Library/Fonts/Arial Unicode.ttf"
             };
@@ -1460,6 +1465,8 @@ public static class PdfTtfRegistry {
                 arr[5] = PdfTtfFontData.LoadFromFile("C:\\Windows\\Fonts\\Dengb.ttf", "DengXian-Bold");
             } else if (cjkPath == "C:\\Windows\\Fonts\\msyh.ttc") {
                 arr[5] = PdfTtfFontData.LoadFromFile("C:\\Windows\\Fonts\\msyhbd.ttc", "MicrosoftYaHei-Bold");
+            } else if (cjkPath == "/System/Library/Fonts/STHeiti Light.ttc") {
+                arr[5] = PdfTtfFontData.LoadFromFile("/System/Library/Fonts/STHeiti Medium.ttc", "STHeitiSC-Medium");
             } else if (cjkPath == "/usr/share/fonts/truetype/noto/NotoSansSC-Regular.ttf") {
                 arr[5] = PdfTtfFontData.LoadFromFile("/usr/share/fonts/truetype/noto/NotoSansSC-Bold.ttf", "NotoSansSC-Bold");
             }

@@ -76,6 +76,10 @@ public class PdfFontMetrics : IFontMetrics {
         bool synthBold = false;
         int fbSlot = -1;
         PdfTtfFontData font = this.ttfResolver.Resolve(codePoint, out gid, out synthBold, out fbSlot);
+        double canonAdv = 0.0;
+        if (PdfCanonicalMetrics.TryAsciiAdvanceEm(this.latinFamily, font, codePoint, this.bold, out canonAdv)) {
+            return canonAdv * this.fontSizePt;
+        }
         if (font != null) {
             return font.AdvanceEm(gid) * this.fontSizePt;
         }
@@ -94,12 +98,21 @@ public class PdfFontMetrics : IFontMetrics {
         return 0.55 * this.fontSizePt;
     }
 
-    // 读取实际绘制字形所在字体的 hhea 高度。没有可用字体时由调用方沿用原始度量。
+    // 读取实际绘制字形所在字体的 hhea 高度。跨平台缺失原生字体时使用标准 Office 度量。
     internal double ResolvedFontHeight(int cp) {
         int gid = 0;
         bool synthBold = false;
         int slot = -1;
         PdfTtfFontData font = this.ttfResolver.Resolve(cp, out gid, out synthBold, out slot);
+        bool isCjkNarrowPunct = (cp == 0x201C || cp == 0x201D || cp == 0x2018 || cp == 0x2019
+            || cp == 0x2014 || cp == 0x2026 || cp == 0x00B7 || cp == 0x30FB);
+        bool isEast = (cp > 126) && (CharClass.IsWideCodePoint(cp) || isCjkNarrowPunct);
+        string reqFam = isEast ? (this.eastAsiaFamily != "" ? this.eastAsiaFamily : this.latinFamily) : this.latinFamily;
+        double ascEm = 0.0;
+        double descEm = 0.0;
+        if (PdfCanonicalMetrics.TryVerticalMetrics(reqFam, font, isEast, out ascEm, out descEm)) {
+            return (ascEm + descEm) * this.fontSizePt;
+        }
         if (font == null || font.unitsPerEm <= 0 || font.ascender <= font.descender) { return 0.0; }
         return (font.ascender - font.descender) * this.fontSizePt / font.unitsPerEm;
     }
