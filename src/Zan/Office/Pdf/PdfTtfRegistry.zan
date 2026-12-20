@@ -1185,19 +1185,20 @@ public static class PdfTtfRegistry {
         #elif MACOS
         if (normFam == "simsun" || normFam == "stsong") {
             fallbackPs = "SongtiSC";
-            return new string[] { "/System/Library/Fonts/Supplemental/Songti.ttc" };
+            return new string[] { "/System/Library/Fonts/Supplemental/Songti.ttc", PdfTtfRegistry.FindMacAssetFont("Songti.ttc") };
         }
         if (normFam == "simkai") {
             fallbackPs = "KaitiSC";
-            return new string[] { "/System/Library/Fonts/Supplemental/Kaiti.ttc" };
+            return new string[] { "/System/Library/Fonts/Supplemental/Kaiti.ttc", PdfTtfRegistry.FindMacAssetFont("Kaiti.ttc"), "/System/Library/Fonts/Supplemental/Songti.ttc" };
         }
         if (normFam == "msyh" || normFam == "simhei" || normFam == "dengxian") {
+            string pfAsset = PdfTtfRegistry.FindMacAssetFont("PingFang.ttc");
             if (bold) {
                 fallbackPs = "STHeitiSC-Medium";
-                return new string[] { "/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc", "/System/Library/Fonts/STHeiti Light.ttc" };
+                return new string[] { "/System/Library/Fonts/PingFang.ttc", pfAsset, "/System/Library/Fonts/STHeiti Medium.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc", "/System/Library/Fonts/STHeiti Light.ttc" };
             }
             fallbackPs = "STHeitiSC-Light";
-            return new string[] { "/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Light.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc" };
+            return new string[] { "/System/Library/Fonts/PingFang.ttc", pfAsset, "/System/Library/Fonts/STHeiti Light.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc" };
         }
         if (normFam == "times" || normFam == "cambria" || normFam == "georgia") {
             if (bold && italic) { fallbackPs = "TimesNewRomanPS-BoldItalicMT"; return new string[] { "/System/Library/Fonts/Supplemental/Times New Roman Bold Italic.ttf" }; }
@@ -1406,6 +1407,7 @@ public static class PdfTtfRegistry {
 
             string[] cjkCandidates = new string[] {
                 "/System/Library/Fonts/PingFang.ttc",
+                PdfTtfRegistry.FindMacAssetFont("PingFang.ttc"),
                 "/System/Library/Fonts/STHeiti Light.ttc",
                 "/System/Library/Fonts/Hiragino Sans GB.ttc",
                 "/System/Library/Fonts/Supplemental/Songti.ttc",
@@ -1476,6 +1478,29 @@ public static class PdfTtfRegistry {
         return PdfTtfRegistry.defaultFonts;
         }
     }
+
+    #if MACOS
+    // macOS 15+ 将 PingFang.ttc / Kaiti.ttc 等字体迁入 MobileAsset AssetsV2 目录。
+    static string FindMacAssetFont(string fileName) {
+        string[] roots = new string[] {
+            "/System/Library/AssetsV2/com_apple_MobileAsset_Font8",
+            "/System/Library/AssetsV2/com_apple_MobileAsset_Font7"
+        };
+        for (int r = 0; r < roots.Length; r = r + 1) {
+            string root = roots[r];
+            if (!Directory.Exists(root)) { continue; }
+            try {
+                List<string> dirs = Directory.GetDirectories(root);
+                if (dirs == null) { continue; }
+                for (int i = 0; i < dirs.Count; i = i + 1) {
+                    string cand = root + "/" + dirs[i] + "/AssetData/" + fileName;
+                    if (File.Exists(cand)) { return cand; }
+                }
+            } catch (Exception _ex) { }
+        }
+        return "";
+    }
+    #endif
 
     static PdfTtfFontData LoadFirstExisting(string[] paths, string fallbackName) {
         for (int i = 0; i < paths.Length; i = i + 1) {
