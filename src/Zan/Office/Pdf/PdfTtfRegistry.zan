@@ -22,6 +22,8 @@ public class PdfTtfFontData {
     public int yMax;
     public int ascender;
     public int descender;
+    public int winAscent;
+    public int winDescent;
     public int capHeight;
     public bool isItalic;
     public bool isBold;
@@ -595,11 +597,18 @@ public class PdfTtfFontData {
                 return null;
             }
 
-            // OS/2 (可选：获取更准的 sCapHeight)
+            // OS/2 的 Win 高度与 hhea 排印高度独立，不能用一种覆盖另一种。
             f.capHeight = (f.ascender * 70) / 100;
             if (os2Len >= 78L) {
                 int os2ReadLen = (int)(os2Len > 96L ? 96L : os2Len);
                 byte[] os2 = PdfTtfFontData.ReadExact(fs, os2Off, os2ReadLen);
+                if (os2 != null && os2.Length >= 78) {
+                    int up = PdfTtfFontData.ReadU16(os2, 74);
+                    int down = PdfTtfFontData.ReadU16(os2, 76);
+                    if (up > 0 && up + down <= f.unitsPerEm * 4) {
+                        f.winAscent = up; f.winDescent = down;
+                    }
+                }
                 if (os2 != null && os2.Length >= 90) {
                     int ch = PdfTtfFontData.ReadI16(os2, 88);
                     if (ch > 0) { f.capHeight = ch; }
@@ -1233,6 +1242,7 @@ public static class PdfTtfRegistry {
         if (low == "simyou" || low == "youyuan") { return "simyou"; }
         if (low == "times new roman" || low == "times" || low == "liberation serif") { return "times"; }
         if (low == "calibri" || low == "calibri light") { return "calibri"; }
+        if (low == "aptos") { return "aptos"; }
         if (low == "cambria" || low == "cambria math") { return "cambria"; }
         if (low == "consolas") { return "consolas"; }
         if (low == "courier new" || low == "courier" || low == "liberation mono" || low == "dejavu sans mono") { return "courier"; }
@@ -1303,6 +1313,14 @@ public static class PdfTtfRegistry {
             if (italic) { fallbackPs = "TimesNewRomanPS-ItalicMT"; return new string[] { "C:\\Windows\\Fonts\\timesi.ttf" }; }
             fallbackPs = "TimesNewRomanPSMT";
             return new string[] { "C:\\Windows\\Fonts\\times.ttf" };
+        }
+        if (normFam == "aptos") {
+            // 没有安装新版 Office 字体时，PowerPoint 用 Calibri 代替 Aptos。
+            if (bold && italic) { fallbackPs = "Aptos-BoldItalic"; return new string[] { "C:\\Windows\\Fonts\\Aptos-Bold-Italic.ttf", "C:\\Windows\\Fonts\\calibriz.ttf" }; }
+            if (bold) { fallbackPs = "Aptos-Bold"; return new string[] { "C:\\Windows\\Fonts\\Aptos-Bold.ttf", "C:\\Windows\\Fonts\\calibrib.ttf" }; }
+            if (italic) { fallbackPs = "Aptos-Italic"; return new string[] { "C:\\Windows\\Fonts\\Aptos-Italic.ttf", "C:\\Windows\\Fonts\\calibrii.ttf" }; }
+            fallbackPs = "Aptos";
+            return new string[] { "C:\\Windows\\Fonts\\Aptos.ttf", "C:\\Windows\\Fonts\\calibri.ttf" };
         }
         if (normFam == "calibri") {
             if (bold && italic) { fallbackPs = "Calibri-BoldItalic"; return new string[] { "C:\\Windows\\Fonts\\calibriz.ttf" }; }

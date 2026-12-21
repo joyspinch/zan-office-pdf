@@ -121,6 +121,18 @@ class Program {
     }
 
     static void Office() {
+        double latin = PptTableLineMetrics.Baseline(15.0, "42.00", "Calibri", "微软雅黑", false, false);
+        double east = PptTableLineMetrics.Baseline(15.0, "区域", "Calibri", "微软雅黑", false, false);
+        Check(Math.Abs(PptTableLineMetrics.Advance(15.0) - 18.0) < 0.001, "table default line box");
+        Check(Math.Abs(latin - 14.04) < 0.01 && Math.Abs(east - 14.43) < 0.01,
+            "table baselines follow Latin and East Asian face metrics");
+        Check(Math.Abs(PptTableLineMetrics.Baseline(30.0, "42", "Calibri", "", false, false) - latin * 2.0) < 0.01,
+            "table baseline scales with text size");
+        Check(PptTableLineMetrics.LineStep(10.0, 125000, 0.0) == 15.0 &&
+              PptTableLineMetrics.LineStep(10.0, 0, 15.0) == 15.0 &&
+              PptTableLineMetrics.FirstBaseline(latin, 15.0, 125000, 0.0) == 11.25 &&
+              PptTableLineMetrics.FirstBaseline(latin, 18.0, 100000, 0.0) == latin,
+              "table fixed, proportional and single line spacing");
         PdfExportResult r;
         DocDocument doc = new DocDocument();
         doc.page.pageH = doc.page.marginTop + doc.page.marginBottom + 2000;
