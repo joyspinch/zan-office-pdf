@@ -53,6 +53,7 @@ class PdfCanvasWriter {
     private int outlineRootObj;
     private int[] offsets;
     private MemoryStream ms;
+    private byte[] numBuf = new byte[32];
 
     public PdfCanvasWriter(List<PdfCanvasPage> pages, List<PdfImageObj> images, List<PdfGStateObj> states) {
         this.pages = pages;
@@ -60,10 +61,32 @@ class PdfCanvasWriter {
         this.gStates = states;
     }
 
+    private int EstimateCapacity() {
+        long est = 8192L;
+        for (int i = 0; i < this.pages.Count; i = i + 1) {
+            PdfCanvasPage pg = this.pages[i];
+            est = est + (long)pg.ops.Length + 256L + (long)pg.links.Count * 160L;
+        }
+        for (int i = 0; i < this.ttfRecords.Count; i = i + 1) {
+            PdfTtfEmitRecord rec = this.ttfRecords[i];
+            est = est + (long)rec.ffBytes.Length + (long)rec.toUniBytes.Length + 1024L;
+        }
+        for (int i = 0; i < this.images.Count; i = i + 1) {
+            PdfImageObj img = this.images[i];
+            if (img.streamBytes != null) { est = est + (long)img.streamBytes.Length; }
+            if (img.smaskBytes != null) { est = est + (long)img.smaskBytes.Length; }
+            est = est + 256L;
+        }
+        est = est + (long)this.validOutlines.Count * 192L + (long)this.offsets.Length * 24L;
+        if (est < 65536L) { est = 65536L; }
+        if (est > 1073741824L) { est = 1073741824L; }
+        return (int)est;
+    }
+
     public byte[] Encode(string title, string creator, List<PdfTtfUsage> fonts, List<PdfOutlineItem> outlines) {
         this.PrepareFonts(fonts);
         this.AssignObjects(outlines);
-        this.ms = new MemoryStream(65536);
+        this.ms = new MemoryStream(this.EstimateCapacity());
         try {
             this.WriteHeader(title, creator);
             this.WriteStandardFonts();
@@ -80,6 +103,110 @@ class PdfCanvasWriter {
         }
     }
 
+    private void WriteInt(int value) {
+        long v = (long)value;
+        byte[] b = this.numBuf;
+        int p = 0;
+        if (v < 0L) {
+            b[0] = (byte)45;
+            p = 1;
+            v = -v;
+        }
+        if (v < 10L) {
+            b[p] = (byte)(48 + (int)v);
+            this.ms.WriteFrom((nint)b, p + 1);
+            return;
+        }
+        int end = 31;
+        int cur = end;
+        while (v > 0L) {
+            long q = v / 10L;
+            b[cur] = (byte)(48 + (int)(v - q * 10L));
+            v = q;
+            cur = cur - 1;
+        }
+        int digits = end - cur;
+        for (int i = 0; i < digits; i = i + 1) {
+            b[p + i] = b[cur + 1 + i];
+        }
+        this.ms.WriteFrom((nint)b, p + digits);
+    }
+
+    private void WriteNum(double value) {
+        if (value != value || (value - value) != 0.0 || value >= 9223372036854774784.0 || value <= -9223372036854774784.0) {
+            throw new PdfException(PdfError.InvalidArgument, "PdfBuffer.Format: non-finite or out-of-range number");
+        }
+        byte[] b = this.numBuf;
+        int p = 0;
+        if (value < 0.0) {
+            b[0] = (byte)45;
+            p = 1;
+            value = -value;
+        }
+        double intPart = Math.Floor(value);
+        long whole = (long)intPart;
+        long thousandths = (long)((value - intPart) * 1000.0 + 0.5);
+        if (thousandths >= 1000L) {
+            whole = whole + 1L;
+            thousandths = thousandths - 1000L;
+        }
+        if (whole < 10L) {
+            b[p] = (byte)(48 + (int)whole);
+            p = p + 1;
+        } else if (whole < 1000L) {
+            int w = (int)whole;
+            if (w >= 100) {
+                int h = w / 100;
+                int r = w - h * 100;
+                int t1 = r / 10;
+                b[p] = (byte)(48 + h);
+                b[p + 1] = (byte)(48 + t1);
+                b[p + 2] = (byte)(48 + (r - t1 * 10));
+                p = p + 3;
+            } else {
+                int t1 = w / 10;
+                b[p] = (byte)(48 + t1);
+                b[p + 1] = (byte)(48 + (w - t1 * 10));
+                p = p + 2;
+            }
+        } else {
+            int end = 31;
+            int cur = end;
+            long v = whole;
+            while (v > 0L) {
+                long q = v / 10L;
+                b[cur] = (byte)(48 + (int)(v - q * 10L));
+                v = q;
+                cur = cur - 1;
+            }
+            int digits = end - cur;
+            for (int i = 0; i < digits; i = i + 1) {
+                b[p + i] = b[cur + 1 + i];
+            }
+            p = p + digits;
+        }
+        if (thousandths != 0L) {
+            b[p] = (byte)46;
+            p = p + 1;
+            int t = (int)thousandths;
+            int d1 = t / 100;
+            int rem = t - d1 * 100;
+            int d2 = rem / 10;
+            int d3 = rem - d2 * 10;
+            b[p] = (byte)(48 + d1);
+            p = p + 1;
+            if (d2 != 0 || d3 != 0) {
+                b[p] = (byte)(48 + d2);
+                p = p + 1;
+                if (d3 != 0) {
+                    b[p] = (byte)(48 + d3);
+                    p = p + 1;
+                }
+            }
+        }
+        this.ms.WriteFrom((nint)b, p);
+    }
+
     private void PrepareFonts(List<PdfTtfUsage> fonts) {
         // 1..3 为目录、页面树、元信息，4..11 为标准字体和 CJK 回退字体。
         int nextObj = 12;
@@ -88,8 +215,6 @@ class PdfCanvasWriter {
             if (u == null || !u.HasUsedGlyphs()) { continue; }
             byte[] subTtf = u.BuildSubsetFontBytes();
             if (subTtf == null || subTtf.Length == 0) {
-                // 子集构建失败时不得将 GID 流 /FTn 直接别名到 /UniGB-UTF16-H（9 0 R），
-                // 而是记录该 usage，稍后通过 gidToCp 把页面流中的 /FTn <GID> 重编码为 /F6 <UTF16BE>。
                 this.fallbackUsages.Add(u);
                 continue;
             }
@@ -145,7 +270,7 @@ class PdfCanvasWriter {
 
     private void BeginObject(int id) {
         this.offsets[id - 1] = (int)this.ms.Length();
-        this.ms.Write(id.ToString());
+        this.WriteInt(id);
         this.ms.Write(" 0 obj\n");
     }
 
@@ -159,26 +284,23 @@ class PdfCanvasWriter {
         this.ms.Write("<< /Type /Catalog /Pages 2 0 R");
         if (this.outlineRootObj > 0) {
             this.ms.Write(" /Outlines ");
-            this.ms.Write(this.outlineRootObj.ToString());
+            this.WriteInt(this.outlineRootObj);
             this.ms.Write(" 0 R /PageMode /UseOutlines");
         }
         this.ms.Write(" >>\nendobj\n");
 
         // 2: Pages
         this.BeginObject(2);
-        StringBuilder kids = new StringBuilder();
-        for (int i = 0; i < this.pages.Count; i = i + 1) {
-            if (i > 0) { kids.Append(" "); }
-            kids.Append((this.firstPageObj + i * 2).ToString());
-            kids.Append(" 0 R");
-        }
         this.ms.Write("<< /Type /Pages /Kids [");
-        this.ms.Write(kids.ToString());
+        for (int i = 0; i < this.pages.Count; i = i + 1) {
+            if (i > 0) { this.ms.WriteByte(32); }
+            this.WriteInt(this.firstPageObj + i * 2);
+            this.ms.Write(" 0 R");
+        }
         this.ms.Write("] /Count ");
-        this.ms.Write(this.pages.Count.ToString());
-        // PDF 1.4 的页面可继承 /Pages 的资源。所有页面原本使用相同的字典。
+        this.WriteInt(this.pages.Count);
         this.ms.Write(" /Resources ");
-        this.ms.Write(this.ResourceDictionary());
+        this.WriteResourceDictionary();
         this.ms.Write(" >>\nendobj\n");
 
         // 3: Info
@@ -198,7 +320,6 @@ class PdfCanvasWriter {
     }
 
     private void WriteStandardFonts() {
-        // 4..8: Standard 14 Latin fonts
         string[] latinFonts = new string[] {
             "Helvetica", "Helvetica-Bold", "Helvetica-Oblique",
             "Helvetica-BoldOblique", "Courier"
@@ -211,7 +332,7 @@ class PdfCanvasWriter {
             this.ms.Write(" /Encoding /WinAnsiEncoding >>\nendobj\n");
         }
 
-        // 9..11: CJK Type0 Font (STSong-Light + UniGB-UTF16-H + CIDFontType0 + FontDescriptor，兼容 UTF-16BE 代理对)
+        // 9..11: CJK Type0 Font (STSong-Light + UniGB-UTF16-H + CIDFontType0 + FontDescriptor)
         this.BeginObject(9);
         this.ms.Write("<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UTF16-H /DescendantFonts [10 0 R] >>\nendobj\n");
         this.BeginObject(10);
@@ -229,9 +350,9 @@ class PdfCanvasWriter {
         this.ms.Write("<< /Type /Font /Subtype /Type0 /BaseFont /");
         this.ms.Write(u.subsetName);
         this.ms.Write(" /Encoding /Identity-H /DescendantFonts [");
-        this.ms.Write(rec.cidObj.ToString());
+        this.WriteInt(rec.cidObj);
         this.ms.Write(" 0 R] /ToUnicode ");
-        this.ms.Write(rec.toUniObj.ToString());
+        this.WriteInt(rec.toUniObj);
         this.ms.Write(" 0 R >>\nendobj\n");
 
         // CIDFontType2
@@ -239,13 +360,13 @@ class PdfCanvasWriter {
         this.ms.Write("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /");
         this.ms.Write(u.subsetName);
         this.ms.Write(" /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ");
-        this.ms.Write(rec.descObj.ToString());
+        this.WriteInt(rec.descObj);
         this.ms.Write(" 0 R /CIDToGIDMap /Identity /DW 1000 /W [");
-        this.ms.Write(u.BuildWidthsContent());
+        this.WriteFontWidths(u);
         this.ms.Write("] >>\nendobj\n");
 
         // FontDescriptor
-        int flags = 32; // Nonsymbolic
+        int flags = 32;
         if (f.isItalic) { flags = flags | 64; }
         int italicAngle = f.isItalic ? -12 : 0;
         int stemV = f.isBold ? 140 : 80;
@@ -253,27 +374,27 @@ class PdfCanvasWriter {
         this.ms.Write("<< /Type /FontDescriptor /FontName /");
         this.ms.Write(u.subsetName);
         this.ms.Write(" /Flags ");
-        this.ms.Write(flags.ToString());
+        this.WriteInt(flags);
         this.ms.Write(" /FontBBox [");
-        this.ms.Write(f.Scale1000(f.xMin).ToString());
-        this.ms.Write(" ");
-        this.ms.Write(f.Scale1000(f.yMin).ToString());
-        this.ms.Write(" ");
-        this.ms.Write(f.Scale1000(f.xMax).ToString());
-        this.ms.Write(" ");
-        this.ms.Write(f.Scale1000(f.yMax).ToString());
+        this.WriteInt(f.Scale1000(f.xMin));
+        this.ms.WriteByte(32);
+        this.WriteInt(f.Scale1000(f.yMin));
+        this.ms.WriteByte(32);
+        this.WriteInt(f.Scale1000(f.xMax));
+        this.ms.WriteByte(32);
+        this.WriteInt(f.Scale1000(f.yMax));
         this.ms.Write("] /ItalicAngle ");
-        this.ms.Write(italicAngle.ToString());
+        this.WriteInt(italicAngle);
         this.ms.Write(" /Ascent ");
-        this.ms.Write(f.Scale1000(f.ascender).ToString());
+        this.WriteInt(f.Scale1000(f.ascender));
         this.ms.Write(" /Descent ");
-        this.ms.Write(f.Scale1000(f.descender).ToString());
+        this.WriteInt(f.Scale1000(f.descender));
         this.ms.Write(" /CapHeight ");
-        this.ms.Write(f.Scale1000(f.capHeight).ToString());
+        this.WriteInt(f.Scale1000(f.capHeight));
         this.ms.Write(" /StemV ");
-        this.ms.Write(stemV.ToString());
+        this.WriteInt(stemV);
         this.ms.Write(" /FontFile2 ");
-        this.ms.Write(rec.ffObj.ToString());
+        this.WriteInt(rec.ffObj);
         this.ms.Write(" 0 R >>\nendobj\n");
 
         this.BeginObject(rec.ffObj);
@@ -284,12 +405,36 @@ class PdfCanvasWriter {
         this.WriteBinaryStream(rec.toUniBytes, rec.toUniFilter, 0);
     }
 
+    private void WriteFontWidths(PdfTtfUsage u) {
+        int[] sorted = u.GetSortedUsedGids();
+        int n = sorted.Length;
+        int i = 0;
+        bool wroteAny = false;
+        while (i < n) {
+            int startGid = sorted[i];
+            int j = i + 1;
+            while (j < n && sorted[j] == sorted[j - 1] + 1) {
+                j = j + 1;
+            }
+            if (wroteAny) { this.ms.WriteByte(32); }
+            wroteAny = true;
+            this.WriteInt(startGid);
+            this.ms.Write(" [");
+            for (int k = i; k < j; k = k + 1) {
+                if (k > i) { this.ms.WriteByte(32); }
+                this.WriteInt(u.font.Width1000(sorted[k]));
+            }
+            this.ms.WriteByte(93);
+            i = j;
+        }
+    }
+
     private void WriteBinaryStream(byte[] bytes, string filter, int originalLength) {
         this.ms.Write("/Length ");
-        this.ms.Write(bytes.Length.ToString());
+        this.WriteInt(bytes.Length);
         if (originalLength > 0) {
             this.ms.Write(" /Length1 ");
-            this.ms.Write(originalLength.ToString());
+            this.WriteInt(originalLength);
         }
         if (filter != null && filter != "") {
             this.ms.Write(" /Filter ");
@@ -301,15 +446,14 @@ class PdfCanvasWriter {
     }
 
     private void WriteGraphics() {
-        // ExtGState Objects (/ca /CA)
         for (int gi = 0; gi < this.gStates.Count; gi = gi + 1) {
             PdfGStateObj g = this.gStates[gi];
             int gObj = this.firstStateObj + gi;
             this.BeginObject(gObj);
             this.ms.Write("<< /Type /ExtGState /ca ");
-            this.ms.Write(PdfBuffer.Format(g.fillAlpha));
+            this.WriteNum(g.fillAlpha);
             this.ms.Write(" /CA ");
-            this.ms.Write(PdfBuffer.Format(g.strokeAlpha));
+            this.WriteNum(g.strokeAlpha);
             this.ms.Write(" >>\nendobj\n");
         }
 
@@ -324,60 +468,59 @@ class PdfCanvasWriter {
     private void WriteImage(int id, PdfImageObj image, bool mask) {
         this.BeginObject(id);
         this.ms.Write("<< /Type /XObject /Subtype /Image /Width ");
-        this.ms.Write(image.width.ToString());
+        this.WriteInt(image.width);
         this.ms.Write(" /Height ");
-        this.ms.Write(image.height.ToString());
+        this.WriteInt(image.height);
         this.ms.Write(" /ColorSpace ");
         this.ms.Write(mask ? "/DeviceGray" : image.colorSpace);
         if (!mask && image.colorSpace == "/DeviceCMYK") { this.ms.Write(" /Decode [1 0 1 0 1 0 1 0]"); }
         this.ms.Write(" /BitsPerComponent ");
-        this.ms.Write(mask ? "8" : image.bitsPerComponent.ToString());
+        if (mask) { this.ms.WriteByte(56); }
+        else { this.WriteInt(image.bitsPerComponent); }
         if (!mask && PdfCanvasWriter.HasMask(image)) {
             this.ms.Write(" /SMask ");
-            this.ms.Write((id + 1).ToString());
+            this.WriteInt(id + 1);
             this.ms.Write(" 0 R");
         }
-        this.ms.Write(" ");
+        this.ms.WriteByte(32);
         this.WriteBinaryStream(mask ? image.smaskBytes : image.streamBytes,
             mask ? image.smaskFilter : image.filter, 0);
     }
 
-    private string ResourceDictionary() {
-        StringBuilder resSb = new StringBuilder();
-        resSb.Append("<< /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R /F5 8 0 R /F6 9 0 R");
+    private void WriteResourceDictionary() {
+        this.ms.Write("<< /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R /F5 8 0 R /F6 9 0 R");
         for (int ti = 0; ti < this.ttfRecords.Count; ti = ti + 1) {
             PdfTtfEmitRecord rec = this.ttfRecords[ti];
-            resSb.Append(" ");
-            resSb.Append(rec.usage.pdfTag);
-            resSb.Append(" ");
-            resSb.Append(rec.type0Obj.ToString());
-            resSb.Append(" 0 R");
+            this.ms.WriteByte(32);
+            this.ms.Write(rec.usage.pdfTag);
+            this.ms.WriteByte(32);
+            this.WriteInt(rec.type0Obj);
+            this.ms.Write(" 0 R");
         }
-        resSb.Append(" >>");
+        this.ms.Write(" >>");
         if (this.gStates.Count > 0) {
-            resSb.Append(" /ExtGState <<");
+            this.ms.Write(" /ExtGState <<");
             for (int gi = 0; gi < this.gStates.Count; gi = gi + 1) {
-                resSb.Append(" /");
-                resSb.Append(this.gStates[gi].name);
-                resSb.Append(" ");
-                resSb.Append((this.firstStateObj + gi).ToString());
-                resSb.Append(" 0 R");
+                this.ms.Write(" /");
+                this.ms.Write(this.gStates[gi].name);
+                this.ms.WriteByte(32);
+                this.WriteInt(this.firstStateObj + gi);
+                this.ms.Write(" 0 R");
             }
-            resSb.Append(" >>");
+            this.ms.Write(" >>");
         }
         if (this.images.Count > 0) {
-            resSb.Append(" /XObject <<");
+            this.ms.Write(" /XObject <<");
             for (int i = 0; i < this.images.Count; i = i + 1) {
-                resSb.Append(" /");
-                resSb.Append(this.images[i].name);
-                resSb.Append(" ");
-                resSb.Append(this.imgObjNums[i].ToString());
-                resSb.Append(" 0 R");
+                this.ms.Write(" /");
+                this.ms.Write(this.images[i].name);
+                this.ms.WriteByte(32);
+                this.WriteInt(this.imgObjNums[i]);
+                this.ms.Write(" 0 R");
             }
-            resSb.Append(" >>");
+            this.ms.Write(" >>");
         }
-        resSb.Append(" >>");
-        return resSb.ToString();
+        this.ms.Write(" >>");
     }
 
     private void WritePages() {
@@ -393,26 +536,26 @@ class PdfCanvasWriter {
 
             this.BeginObject(pageObj);
             this.ms.Write("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ");
-            this.ms.Write(PdfBuffer.Format(pg.width));
-            this.ms.Write(" ");
-            this.ms.Write(PdfBuffer.Format(pg.height));
-            this.ms.Write("]");
+            this.WriteNum(pg.width);
+            this.ms.WriteByte(32);
+            this.WriteNum(pg.height);
+            this.ms.WriteByte(93);
             if (pg.links.Count > 0) {
                 this.ms.Write(" /Annots [");
                 for (int li = 0; li < pg.links.Count; li = li + 1) {
-                    if (li > 0) { this.ms.Write(" "); }
-                    this.ms.Write((curAnnotObj + li).ToString());
+                    if (li > 0) { this.ms.WriteByte(32); }
+                    this.WriteInt(curAnnotObj + li);
                     this.ms.Write(" 0 R");
                 }
-                this.ms.Write("]");
+                this.ms.WriteByte(93);
             }
             this.ms.Write(" /Contents ");
-            this.ms.Write(contentObj.ToString());
+            this.WriteInt(contentObj);
             this.ms.Write(" 0 R >>\nendobj\n");
 
             this.BeginObject(contentObj);
             this.ms.Write("<< /Length ");
-            this.ms.Write(stream.Length.ToString());
+            this.WriteInt(stream.Length);
             this.ms.Write(" >>\nstream\n");
             this.ms.Write(stream);
             this.ms.Write("endstream\nendobj\n");
@@ -427,13 +570,13 @@ class PdfCanvasWriter {
                 double y2 = pg.FlipY(la.y);
                 this.BeginObject(aObj);
                 this.ms.Write("<< /Type /Annot /Subtype /Link /Rect [");
-                this.ms.Write(PdfBuffer.Format(x1));
-                this.ms.Write(" ");
-                this.ms.Write(PdfBuffer.Format(y1));
-                this.ms.Write(" ");
-                this.ms.Write(PdfBuffer.Format(x2));
-                this.ms.Write(" ");
-                this.ms.Write(PdfBuffer.Format(y2));
+                this.WriteNum(x1);
+                this.ms.WriteByte(32);
+                this.WriteNum(y1);
+                this.ms.WriteByte(32);
+                this.WriteNum(x2);
+                this.ms.WriteByte(32);
+                this.WriteNum(y2);
                 this.ms.Write("] /Border [0 0 0] /A << /S /URI /URI (");
                 this.ms.Write(PdfTextEncoding.EncodePdfUri(la.uri));
                 this.ms.Write(") >> >>\nendobj\n");
@@ -442,7 +585,6 @@ class PdfCanvasWriter {
     }
 
     private void WriteOutlines() {
-        // 索引 0 是根，其余按先序排列，第 k 项的对象号为 root + k。
         int n = this.validOutlines.Count;
         int[] parent = new int[n + 1];
         int[] prev = new int[n + 1];
@@ -458,7 +600,6 @@ class PdfCanvasWriter {
             if (last[p] > 0) { next[last[p]] = k; }
             last[p] = k;
         }
-        // 展开项的 /Count 包含所有可见后代。逆序汇总，每个节点只累加一次。
         for (int k = n; k >= 1; k--) {
             descendants[parent[k]] += descendants[k] + 1;
         }
@@ -473,43 +614,42 @@ class PdfCanvasWriter {
             this.ms.Write("<< /Title <FEFF");
             this.ms.Write(PdfTextEncoding.EncodeUtf16BeHex(item.title));
             this.ms.Write("> /Parent ");
-            this.ms.Write((root + parent[k]).ToString());
+            this.WriteInt(root + parent[k]);
             this.ms.Write(" 0 R");
             if (prev[k] > 0) {
                 this.ms.Write(" /Prev ");
-                this.ms.Write((root + prev[k]).ToString());
+                this.WriteInt(root + prev[k]);
                 this.ms.Write(" 0 R");
             }
             if (next[k] > 0) {
                 this.ms.Write(" /Next ");
-                this.ms.Write((root + next[k]).ToString());
+                this.WriteInt(root + next[k]);
                 this.ms.Write(" 0 R");
             }
             if (last[k] > 0) { this.WriteChildren(root + k + 1, root + last[k], descendants[k]); }
             this.ms.Write(" /Dest [");
-            this.ms.Write((this.firstPageObj + item.pageIndex * 2).ToString());
+            this.WriteInt(this.firstPageObj + item.pageIndex * 2);
             this.ms.Write(" 0 R /XYZ 0 ");
-            this.ms.Write(PdfBuffer.Format(this.pages[item.pageIndex].FlipY(item.topY)));
+            this.WriteNum(this.pages[item.pageIndex].FlipY(item.topY));
             this.ms.Write(" null] >>\nendobj\n");
         }
     }
 
     private void WriteChildren(int first, int last, int count) {
         this.ms.Write(" /First ");
-        this.ms.Write(first.ToString());
+        this.WriteInt(first);
         this.ms.Write(" 0 R /Last ");
-        this.ms.Write(last.ToString());
+        this.WriteInt(last);
         this.ms.Write(" 0 R /Count ");
-        this.ms.Write(count.ToString());
+        this.WriteInt(count);
     }
 
     private void WriteCrossReference() {
         int totalObjs = this.offsets.Length;
         int xrefOffset = (int)this.ms.Length();
         this.ms.Write("xref\n0 ");
-        this.ms.Write((totalObjs + 1).ToString());
+        this.WriteInt(totalObjs + 1);
         this.ms.Write("\n0000000000 65535 f \n");
-        // 固定宽度的 20 字节记录，复用缓冲区，避免逐位拼接字符串。
         byte[] row = Encoding.UTF8.GetBytes("0000000000 00000 n \n");
         for (int i = 0; i < totalObjs; i++) {
             int offset = this.offsets[i];
@@ -520,9 +660,9 @@ class PdfCanvasWriter {
             this.ms.WriteFrom((nint)row, row.Length);
         }
         this.ms.Write("trailer\n<< /Size ");
-        this.ms.Write((totalObjs + 1).ToString());
+        this.WriteInt(totalObjs + 1);
         this.ms.Write(" /Root 1 0 R /Info 3 0 R >>\nstartxref\n");
-        this.ms.Write(xrefOffset.ToString());
+        this.WriteInt(xrefOffset);
         this.ms.Write("\n%%EOF\n");
     }
 }
