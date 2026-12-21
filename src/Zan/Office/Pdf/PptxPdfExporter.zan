@@ -28,6 +28,8 @@ class PptPdfParaLayout {
     public double fontPt;
     public double fontScale;
     public double lineAdv;
+    public double tableAscent;
+    public double tableTail;
     public string bulletPrefix;
     public double bulletX;
     public double bulletW;
@@ -673,12 +675,25 @@ public static class PptxPdfExporter {
                             autoNumLvl = 0 - 1;
                         }
                         PptPdfParaLayout pl = PptxPdfExporter.LayoutPara(p, boxW, bp, defPt);
+                        int percent = p.paraFormat.lnSpcPct;
+                        double fixedStep = p.paraFormat.lnSpcPts / 100.0;
+                        pl.lineAdv = PptTableLineMetrics.LineStep(pl.fontPt, percent, fixedStep);
+                        double natural = pl.fontPt * 0.85;
+                        for (int si = 0; si < pl.spans.Count; si++) {
+                            PptRunFormat rf = pl.spans[si].fmt;
+                            if (rf == null || (rf.sz > 0 && rf.sz / 100.0 < pl.fontPt)) { continue; }
+                            natural = PptTableLineMetrics.Baseline(pl.fontPt, pl.text, rf.fontName,
+                                rf.eastAsia, rf.bold == PptTriState.On, rf.italic == PptTriState.On);
+                            break;
+                        }
+                        pl.tableAscent = PptTableLineMetrics.FirstBaseline(natural, pl.lineAdv, percent, fixedStep);
+                        pl.tableTail = pl.tableAscent - natural + PptTableLineMetrics.Advance(pl.fontPt) - pl.lineAdv;
                         layouts.Add(pl);
                         int lc = pl.lines.Count > 0 ? pl.lines.Count : 1;
                         if (pi > 0 && p.paraFormat.spcBefPts > 0) {
                             totalH = totalH + p.paraFormat.spcBefPts / 100.0;
                         }
-                        totalH = totalH + lc * pl.lineAdv;
+                        totalH = totalH + lc * pl.lineAdv + pl.tableTail;
                         if (p.paraFormat.spcAftPts > 0) {
                             totalH = totalH + p.paraFormat.spcAftPts / 100.0;
                         }
@@ -698,7 +713,7 @@ public static class PptxPdfExporter {
                         if (p.paraFormat.spcBefPts > 0 && pi > 0) {
                             textY = textY + p.paraFormat.spcBefPts / 100.0;
                         }
-                        double asc = pl.fontPt * 0.85;
+                        double asc = pl.tableAscent;
                         if (pl.lines.Count == 0) {
                             if (pl.bulletPrefix != "") {
                                 canvas.DrawTextRunJustified(cx + padL + pl.bulletX, textY + asc,
@@ -713,6 +728,7 @@ public static class PptxPdfExporter {
                                 textY = textY + pl.lineAdv;
                             }
                         }
+                        textY += pl.tableTail;
                         if (p.paraFormat.spcAftPts > 0) {
                             textY = textY + p.paraFormat.spcAftPts / 100.0;
                         }

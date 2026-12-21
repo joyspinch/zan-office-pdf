@@ -1,0 +1,43 @@
+using System;
+using Zan.TextLayout;
+
+namespace Zan.Office.Pdf;
+
+// DrawingML 表格单倍行框为 1.2 em。基线按实际字面的 Windows 升降部比例分配。
+// 全部输入输出共用一种单位，屏幕可传像素，打印传磅。
+public static class PptTableLineMetrics {
+    public static double Advance(double size) { return size * 1.2; }
+
+    public static double LineStep(double size, int percent, double fixedStep) {
+        if (percent > 0) { return Advance(size) * percent / 100000.0; }
+        return fixedStep > 0.0 ? fixedStep : Advance(size);
+    }
+
+    // 自定义行距的首行使用行距的四分之三，末行仍按字体本身的降部收尾。
+    public static double FirstBaseline(double natural, double step, int percent, double fixedStep) {
+        if (percent == 100000 || (percent <= 0 && fixedStep <= 0.0)) { return natural; }
+        return step * 0.75;
+    }
+
+    public static double Baseline(double size, string text, string latin, string eastAsia, bool bold, bool italic) {
+        int[] code = new int[1];
+        int cp = 65;
+        if (text != null && text.Length > 0 && Encoding.DecodeCodePoint(text, 0, code) > 0) { cp = code[0]; }
+        bool east = CharClass.IsWideCodePoint(cp) && eastAsia != null && eastAsia != "";
+        string family = east ? eastAsia : latin;
+        PdfTtfRunResolver resolver = PdfTtfRegistry.CreateResolver(latin, eastAsia, bold, italic);
+        int gid = 0; int slot = -1; bool synthetic = false;
+        PdfTtfFontData font = resolver.Resolve(cp, out gid, out synthetic, out slot);
+        double up = 0.0;
+        double down = 0.0;
+        if (!PdfCanonicalMetrics.TryVerticalMetrics(family, font, east, out up, out down) && font != null) {
+            if (font.winAscent > 0) {
+                up = font.winAscent; down = font.winDescent;
+            } else {
+                up = font.ascender; down = -font.descender;
+            }
+        }
+        if (up <= 0.0 || down < 0.0) { return size * 0.85; }
+        return Advance(size) * up / (up + down);
+    }
+}
