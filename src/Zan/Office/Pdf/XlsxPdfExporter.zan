@@ -127,11 +127,11 @@ public static class XlsxPdfExporter {
             for (int fsi = 0; fsi < wb.sheets.Count && !hasAnyFormula; fsi = fsi + 1) {
                 Sheet fsh = wb.sheets[fsi];
                 if (fsh == null || fsh.rows == null) { continue; }
-                List<int> rks = fsh.rows.Keys;
                 List<int> cks = new List<int>();
-                for (int ri = 0; ri < rks.Count && !hasAnyFormula; ri = ri + 1) {
+                foreach (int rk in fsh.rows) {
+                    if (hasAnyFormula) { break; }
                     Row frow = null;
-                    if (!fsh.rows.TryGetValue(rks[ri], out frow) || frow == null) { continue; }
+                    if (!fsh.rows.TryGetValue(rk, out frow) || frow == null) { continue; }
                     frow.CopyColumnIndexes(cks);
                     for (int ci = 0; ci < cks.Count; ci = ci + 1) {
                         Cell fcell = null;

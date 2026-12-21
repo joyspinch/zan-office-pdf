@@ -479,8 +479,8 @@ public static partial class DocxPdfExporter {
                 }
                 if (drewNarrow) {
                     if (consumedBytes < seg.text.Length) {
-                        string sepCh = seg.text.Substring(consumedBytes, 1);
-                        if (sepCh == " " || sepCh == "\n") {
+                        int sepCh = seg.text[consumedBytes] & 255;
+                        if (sepCh == 32 || sepCh == 10) {
                             consumedBytes = consumedBytes + 1;
                         }
                     }

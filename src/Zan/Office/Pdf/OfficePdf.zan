@@ -1,0 +1,35 @@
+using Zan.Docx;
+using Zan.Office.Core;
+using Zan.Pptx;
+
+namespace Zan.Office.Pdf;
+
+// 三端文档统一一跳 PDF 导出门面（免除按格式分别构造 Exporter 与结果容器的样板代码）。
+public static class OfficePdf {
+    public static byte[] ToBytes(DocDocument doc) {
+        PdfExportResult res;
+        return DocxPdfExporter.ExportToBytes(doc, out res);
+    }
+
+    public static byte[] ToBytes(Workbook wb) {
+        PdfExportResult res;
+        return XlsxPdfExporter.ExportToBytes(wb, out res);
+    }
+
+    public static byte[] ToBytes(Presentation pres) {
+        PdfExportResult res;
+        return PptxPdfExporter.ExportToBytes(pres, out res);
+    }
+
+    public static PdfExportResult Save(DocDocument doc, string outPath) {
+        return DocxPdfExporter.Export(doc, outPath);
+    }
+
+    public static PdfExportResult Save(Workbook wb, string outPath) {
+        return XlsxPdfExporter.Export(wb, outPath);
+    }
+
+    public static PdfExportResult Save(Presentation pres, string outPath) {
+        return PptxPdfExporter.Export(pres, outPath);
+    }
+}

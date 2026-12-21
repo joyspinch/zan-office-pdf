@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Zan.Drawing.Imaging.Codecs;
 using System.IO;
+using System.Text;
 using Zan.IO.Compression;
 using Zan.Pdf;
 using Zan.Office.Core;
@@ -157,15 +158,16 @@ public class PdfCanvas {
     }
 
     static string MakeSubsetPrefix(int idx) {
-        string letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         int v = idx;
         int c2 = v % 26; v = v / 26;
         int c1 = v % 26; v = v / 26;
         int c0 = v % 26;
-        return "ZAN"
-            + letters.Substring(c0, 1)
-            + letters.Substring(c1, 1)
-            + letters.Substring(c2, 1);
+        byte[] buf = new byte[6];
+        buf[0] = 90; buf[1] = 65; buf[2] = 78;
+        buf[3] = (byte)(65 + c0);
+        buf[4] = (byte)(65 + c1);
+        buf[5] = (byte)(65 + c2);
+        return buf.ToStr(0, 6);
     }
 
     PdfTtfUsage GetOrCreateUsage(PdfTtfFontData font) {
@@ -1436,77 +1438,11 @@ public class PdfCanvas {
     }
 
     public static bool WriteBytesAtomic(string path, byte[] data, out string errorOut) {
-        errorOut = "";
-        if (path == null || path == "") {
-            errorOut = "路径为空";
-            return false;
-        }
-        string tmpPath = path + ".tmp";
-        string bakPath = path + ".bak";
-        bool movedBak = false;
-        try {
-            string dir = System.IO.Path.GetDirectoryName(path);
-            if (dir != null && dir != "" && !System.IO.Directory.Exists(dir)) {
-                System.IO.Directory.CreateDirectoryRecursive(dir);
-            }
-            System.IO.File.WriteAllBytes(tmpPath, data);
-            if (System.IO.File.Exists(path)) {
-                if (System.IO.File.Exists(bakPath)) { System.IO.File.Delete(bakPath); }
-                System.IO.File.Move(path, bakPath);
-                movedBak = true;
-            }
-            System.IO.File.Move(tmpPath, path);
-            if (movedBak && System.IO.File.Exists(bakPath)) {
-                try { System.IO.File.Delete(bakPath); } catch (Exception) { /* best-effort: ignore temp/backup cleanup failure */ }
-            }
-            return true;
-        } catch (Exception ex) {
-            if (movedBak && !System.IO.File.Exists(path) && System.IO.File.Exists(bakPath)) {
-                try { System.IO.File.Move(bakPath, path); } catch (Exception) { /* best-effort: ignore backup restore failure */ }
-            }
-            if (System.IO.File.Exists(tmpPath)) {
-                try { System.IO.File.Delete(tmpPath); } catch (Exception) { /* best-effort: ignore temp/backup cleanup failure */ }
-            }
-            errorOut = ex.Message;
-            return false;
-        }
+        return OfficeFileSave.Write(path, data == null ? new byte[0] : data, null, out errorOut);
     }
 
     public static bool WriteTextAtomic(string path, string text, out string errorOut) {
-        errorOut = "";
-        if (path == null || path == "") {
-            errorOut = "路径为空";
-            return false;
-        }
-        string tmpPath = path + ".tmp";
-        string bakPath = path + ".bak";
-        bool movedBak = false;
-        try {
-            string dir = System.IO.Path.GetDirectoryName(path);
-            if (dir != null && dir != "" && !System.IO.Directory.Exists(dir)) {
-                System.IO.Directory.CreateDirectoryRecursive(dir);
-            }
-            System.IO.File.WriteAllText(tmpPath, text == null ? "" : text);
-            if (System.IO.File.Exists(path)) {
-                if (System.IO.File.Exists(bakPath)) { System.IO.File.Delete(bakPath); }
-                System.IO.File.Move(path, bakPath);
-                movedBak = true;
-            }
-            System.IO.File.Move(tmpPath, path);
-            if (movedBak && System.IO.File.Exists(bakPath)) {
-                try { System.IO.File.Delete(bakPath); } catch (Exception) { /* best-effort: ignore temp/backup cleanup failure */ }
-            }
-            return true;
-        } catch (Exception ex) {
-            if (movedBak && !System.IO.File.Exists(path) && System.IO.File.Exists(bakPath)) {
-                try { System.IO.File.Move(bakPath, path); } catch (Exception) { /* best-effort: ignore backup restore failure */ }
-            }
-            if (System.IO.File.Exists(tmpPath)) {
-                try { System.IO.File.Delete(tmpPath); } catch (Exception) { /* best-effort: ignore temp/backup cleanup failure */ }
-            }
-            errorOut = ex.Message;
-            return false;
-        }
+        return OfficeFileSave.Write(path, Encoding.GetBytes(text == null ? "" : text), null, out errorOut);
     }
 
     public bool SaveFile(string path, out string errorOut) {
