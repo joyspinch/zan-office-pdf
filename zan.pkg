@@ -3,7 +3,7 @@ namespace_root = "Zan.Office.Pdf"
 version = "1.0.0"
 description = "Headless Office-to-PDF exporter for Zan (Xlsx/Docx/Pptx -> PDF 1.4 with Standard 14 + CJK Type0 UniGB-UCS2-H + embedded images/links) — zero GUI dependencies"
 author = "Zan Team"
-license = "MIT"
+license = "LicenseRef-Zan-MIT-Custom"
 catalog = "Zan.Office.Pdf"
 capabilities = ["File"]
 
