@@ -1,0 +1,56 @@
+using System;
+using System.Text;
+using Zan.Office.Core;
+using Zan.Office.Pdf;
+
+namespace Conf;
+
+class Program {
+    static void Assert(bool ok, string msg) {
+        if (!ok) { throw new Exception("ASSERT FAIL: " + msg); }
+    }
+
+    static void Main() {
+        Workbook wb = new Workbook();
+        Sheet sh = wb.SheetAt(0);
+        if (sh == null) { throw new Exception("sheet"); }
+
+        string[] headers = new string[] { "DataBar", "3Arrows", "3Flags", "3Symbols", "5Rating", "5Quarters", "3Lights" };
+        for (int c = 0; c < headers.Length; c = c + 1) {
+            sh.SetCellValue(0, c, CellValue.Text(headers[c]));
+        }
+
+        double[] barVals = new double[] { -40.0, -10.0, 0.0, 25.0, 80.0 };
+        for (int r = 0; r < 5; r = r + 1) {
+            sh.SetCellValue(r + 1, 0, CellValue.Number(barVals[r]));
+            for (int c = 1; c < headers.Length; c = c + 1) {
+                sh.SetCellValue(r + 1, c, CellValue.Number((double)(r * 25)));
+            }
+        }
+
+        CondFormatRule bar = new CondFormatRule();
+        bar.kind = CondRuleKind.DataBar;
+        bar.range = RangeRef.Rect(1, 0, 5, 0);
+        bar.priority = 1;
+        bar.fillArgb = Argb.FromRgb(46, 106, 219).value;
+        sh.condFormats.Add(bar);
+
+        string[] iconStyles = new string[] { "3Arrows", "3Flags", "3Symbols", "5Rating", "5Quarters", "3TrafficLights1" };
+        for (int i = 0; i < iconStyles.Length; i = i + 1) {
+            CondFormatRule ir = new CondFormatRule();
+            ir.kind = CondRuleKind.IconSet;
+            ir.range = RangeRef.Rect(1, i + 1, 5, i + 1);
+            ir.priority = i + 2;
+            ir.iconSetStyle = iconStyles[i];
+            sh.condFormats.Add(ir);
+        }
+
+        PdfExportResult res;
+        byte[] pdf = XlsxPdfExporter.ExportToBytes(wb, out res);
+        Assert(res.ok && res.pageCount >= 1 && pdf != null && pdf.Length > 1000, "pdf export ok");
+        string head = Encoding.GetString(pdf, 0, 5);
+        string tail = Encoding.GetString(pdf, pdf.Length - 16, 16);
+        Assert(head == "%PDF-" && tail.Contains("%%EOF"), "valid pdf structure");
+        Console.WriteLine("office_pdf_cf_ok");
+    }
+}

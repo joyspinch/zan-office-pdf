@@ -595,19 +595,8 @@ public static class XlsxPdfExporter {
                     } else {
                         XlsxPdfExporter.FillCellBackground(canvas, mst, cx, cy, mw, mh);
                     }
-                    if (hasCf && barRatio > 0.0 && mw > 4.0 && mh > 4.0) {
-                        double bw = (mw - 3.0) * barRatio;
-                        if (bw < 2.0) { bw = 2.0; }
-                        canvas.FillRect(cx + 1.5, cy + 2.0, bw, mh - 4.0,
-                            PdfCanvas.ColorFromArgb(new Argb(barColor), PdfColor.FromRgb(99, 142, 198)));
-                    }
-                    if (hasCf && cfIcon > 0 && mw > 10.0 && mh > 7.0) {
-                        PdfColor icCol = cfIcon == 3 ? PdfColor.FromRgb(22, 163, 74)
-                            : (cfIcon == 2 ? PdfColor.FromRgb(234, 179, 8) : PdfColor.FromRgb(220, 38, 38));
-                        double dia = mh * 0.44;
-                        if (dia < 4.5) { dia = 4.5; }
-                        if (dia > 7.5) { dia = 7.5; }
-                        canvas.FillEllipse(cx + 2.5, cy + (mh - dia) * 0.5, dia, dia, icCol);
+                    if (hasCf && (barRatio > 0.0 || barColor != 0) && mw > 4.0 && mh > 4.0) {
+                        XlsxPdfExporter.DrawPdfDataBar(canvas, sh, ms.minRow, ms.minCol, cx, cy, mw, mh, barRatio, barColor);
                     }
                 } else {
                     CellStyle st = XlsxPdfExporter.CellStyleAt(wb, sh, r, c);
@@ -631,19 +620,8 @@ public static class XlsxPdfExporter {
                             XlsxPdfExporter.FillCellBackground(canvas, st, cx, cy, cw, ch);
                         }
                     }
-                    if (hasCf && barRatio > 0.0 && cw > 4.0 && ch > 4.0) {
-                        double bw = (cw - 3.0) * barRatio;
-                        if (bw < 2.0) { bw = 2.0; }
-                        canvas.FillRect(cx + 1.5, cy + 2.0, bw, ch - 4.0,
-                            PdfCanvas.ColorFromArgb(new Argb(barColor), PdfColor.FromRgb(99, 142, 198)));
-                    }
-                    if (hasCf && cfIcon > 0 && cw > 10.0 && ch > 7.0) {
-                        PdfColor icCol = cfIcon == 3 ? PdfColor.FromRgb(22, 163, 74)
-                            : (cfIcon == 2 ? PdfColor.FromRgb(234, 179, 8) : PdfColor.FromRgb(220, 38, 38));
-                        double dia = ch * 0.44;
-                        if (dia < 4.5) { dia = 4.5; }
-                        if (dia > 7.5) { dia = 7.5; }
-                        canvas.FillEllipse(cx + 2.5, cy + (ch - dia) * 0.5, dia, dia, icCol);
+                    if (hasCf && (barRatio > 0.0 || barColor != 0) && cw > 4.0 && ch > 4.0) {
+                        XlsxPdfExporter.DrawPdfDataBar(canvas, sh, r, c, cx, cy, cw, ch, barRatio, barColor);
                     }
                 }
             }
@@ -1288,10 +1266,7 @@ public static class XlsxPdfExporter {
             }
         }
         if (cfIcon > 0 && w > 12.0 && h > 6.0) {
-            PdfColor icCol = cfIcon == 3 ? PdfColor.FromRgb(22, 163, 74)
-                : (cfIcon == 2 ? PdfColor.FromRgb(234, 179, 8) : PdfColor.FromRgb(220, 38, 38));
-            double ir = 2.6;
-            canvas.FillEllipse(x + 3.0, y + (h - ir * 2.0) * 0.5, ir * 2.0, ir * 2.0, icCol);
+            XlsxPdfExporter.DrawPdfIconSet(canvas, sh, r, c, x, y, h, cfIcon);
         }
         if (hAlign == HAlign.General) {
             if (cell.kind == CellValueKind.Number || cell.kind == CellValueKind.Bool
@@ -1493,6 +1468,164 @@ public static class XlsxPdfExporter {
         if (v < 0) { return 0; }
         if (v > 255) { return 255; }
         return v;
+    }
+
+    // PDF 条件格式数据条矢量绘制（支持正负双向零轴分割；纯正数列回退左侧起绘）。
+    static void DrawPdfDataBar(PdfCanvas canvas, Sheet sh, int r, int c,
+        double cx, double cy, double cw, double ch, double barRatio, int barColor) {
+        double innerW = cw - 3.0;
+        double innerH = ch - 4.0;
+        if (innerW <= 1.0 || innerH <= 1.0) { return; }
+        PdfColor posCol = PdfCanvas.ColorFromArgb(new Argb(barColor), PdfColor.FromRgb(99, 142, 198));
+        PdfColor negCol = PdfColor.FromRgb(214, 62, 58);
+        PdfColor axisCol = PdfColor.FromRgb(100, 108, 122);
+
+        Cell cell = sh != null ? sh.GetCell(r, c) : null;
+        if (sh != null && sh.condFormats != null && cell != null && cell.kind == CellValueKind.Number) {
+            CondFormatRule matched = null;
+            for (int i = 0; i < sh.condFormats.Count; i = i + 1) {
+                CondFormatRule cr = sh.condFormats[i];
+                if (cr != null && cr.kind == CondRuleKind.DataBar && cr.Contains(r, c)) {
+                    matched = cr;
+                    break;
+                }
+            }
+            if (matched != null) {
+                RangeRef nr = matched.range.Normalized();
+                int rMax = nr.maxRow < sh.maxRow ? nr.maxRow : sh.maxRow;
+                int cMax = nr.maxCol < sh.maxCol ? nr.maxCol : sh.maxCol;
+                double minV = 0.0; double maxV = 0.0; bool any = false;
+                int scanned = 0;
+                for (int rr = nr.minRow; rr <= rMax && scanned < 4096; rr = rr + 1) {
+                    Row ro = sh.GetRow(rr);
+                    if (ro == null) { continue; }
+                    for (int cc = nr.minCol; cc <= cMax && scanned < 4096; cc = cc + 1) {
+                        Cell ccCell = ro.GetCell(cc);
+                        scanned = scanned + 1;
+                        if (ccCell == null || ccCell.kind != CellValueKind.Number) { continue; }
+                        if (!any) { minV = ccCell.number; maxV = ccCell.number; any = true; }
+                        else {
+                            if (ccCell.number < minV) { minV = ccCell.number; }
+                            if (ccCell.number > maxV) { maxV = ccCell.number; }
+                        }
+                    }
+                }
+                if (any && minV < 0.0 && maxV > 0.0) {
+                    double span = maxV - minV;
+                    double zeroFrac = (0.0 - minV) / span;
+                    double zeroX = cx + 1.5 + innerW * zeroFrac;
+                    double v = cell.number;
+                    if (v > 0.0) {
+                        double bw = innerW * (v / span);
+                        if (bw < 1.5) { bw = 1.5; }
+                        if (zeroX + bw > cx + cw - 1.5) { bw = cx + cw - 1.5 - zeroX; }
+                        if (bw > 0.5) { canvas.FillRect(zeroX, cy + 2.0, bw, innerH, posCol); }
+                    } else if (v < 0.0) {
+                        double bw = innerW * ((0.0 - v) / span);
+                        if (bw < 1.5) { bw = 1.5; }
+                        if (zeroX - bw < cx + 1.5) { bw = zeroX - (cx + 1.5); }
+                        if (bw > 0.5) { canvas.FillRect(zeroX - bw, cy + 2.0, bw, innerH, negCol); }
+                    }
+                    canvas.DrawLine(zeroX, cy + 1.5, zeroX, cy + ch - 1.5, axisCol, 0.5, false);
+                    return;
+                }
+            }
+        }
+        if (barRatio > 0.0) {
+            double bw = innerW * barRatio;
+            if (bw < 2.0) { bw = 2.0; }
+            canvas.FillRect(cx + 1.5, cy + 2.0, bw, innerH, posCol);
+        }
+    }
+
+    // PDF 条件格式图标集矢量绘制（按 iconSetStyle 区分箭头/旗帜/符号/信号条/象限饼/状态灯）。
+    static void DrawPdfIconSet(PdfCanvas canvas, Sheet sh, int r, int c,
+        double x, double y, double h, int cfIcon) {
+        string style = "3TrafficLights1";
+        if (sh != null && sh.condFormats != null) {
+            for (int i = 0; i < sh.condFormats.Count; i = i + 1) {
+                CondFormatRule cr = sh.condFormats[i];
+                if (cr != null && cr.kind == CondRuleKind.IconSet && cr.Contains(r, c)) {
+                    if (cr.iconSetStyle != null && cr.iconSetStyle.Length > 0) { style = cr.iconSetStyle; }
+                    break;
+                }
+            }
+        }
+        PdfColor col = cfIcon >= 3 ? PdfColor.FromRgb(22, 163, 74)
+            : (cfIcon == 2 ? PdfColor.FromRgb(234, 179, 8) : PdfColor.FromRgb(220, 38, 38));
+        double sz = 5.6;
+        if (sz > h - 3.0) { sz = h - 3.0; }
+        if (sz < 3.6) { sz = 3.6; }
+        double ix = x + 2.4;
+        double iy = y + (h - sz) * 0.5;
+        double midX = ix + sz * 0.5;
+        double midY = iy + sz * 0.5;
+
+        if (style == "3Arrows") {
+            double[] xs = new double[3];
+            double[] ys = new double[3];
+            if (cfIcon >= 3) {
+                xs[0] = midX; ys[0] = iy;
+                xs[1] = ix + sz; ys[1] = iy + sz;
+                xs[2] = ix; ys[2] = iy + sz;
+            } else if (cfIcon == 2) {
+                xs[0] = ix; ys[0] = iy;
+                xs[1] = ix + sz; ys[1] = midY;
+                xs[2] = ix; ys[2] = iy + sz;
+            } else {
+                xs[0] = ix; ys[0] = iy;
+                xs[1] = ix + sz; ys[1] = iy;
+                xs[2] = midX; ys[2] = iy + sz;
+            }
+            canvas.FillStrokePolygon(xs, ys, 3, true, col, false, col, 0.0);
+            return;
+        }
+        if (style == "3Flags") {
+            canvas.DrawLine(ix + 1.0, iy, ix + 1.0, iy + sz, PdfColor.FromRgb(71, 85, 105), 0.7, false);
+            double[] xs = new double[3];
+            double[] ys = new double[3];
+            xs[0] = ix + 1.2; ys[0] = iy;
+            xs[1] = ix + sz; ys[1] = iy + sz * 0.30;
+            xs[2] = ix + 1.2; ys[2] = iy + sz * 0.62;
+            canvas.FillStrokePolygon(xs, ys, 3, true, col, false, col, 0.0);
+            return;
+        }
+        if (style == "3Symbols") {
+            if (cfIcon >= 3) {
+                canvas.DrawLine(ix + 0.5, midY, midX - 0.3, iy + sz - 0.8, col, 1.0, false);
+                canvas.DrawLine(midX - 0.3, iy + sz - 0.8, ix + sz - 0.4, iy + 0.8, col, 1.0, false);
+            } else if (cfIcon == 2) {
+                canvas.DrawLine(midX, iy + 0.6, midX, iy + sz * 0.66, col, 1.1, false);
+                canvas.FillEllipse(midX - 0.6, iy + sz - 1.3, 1.2, 1.2, col);
+            } else {
+                canvas.DrawLine(ix + 0.8, iy + 0.8, ix + sz - 0.8, iy + sz - 0.8, col, 1.0, false);
+                canvas.DrawLine(ix + sz - 0.8, iy + 0.8, ix + 0.8, iy + sz - 0.8, col, 1.0, false);
+            }
+            return;
+        }
+        if (style == "5Rating") {
+            int filled = cfIcon >= 3 ? 5 : (cfIcon == 2 ? 3 : 1);
+            PdfColor dimCol = PdfColor.FromRgb(203, 213, 225);
+            double bw = (sz - 1.6) / 5.0;
+            if (bw < 0.7) { bw = 0.7; }
+            for (int b = 0; b < 5; b = b + 1) {
+                double bh = sz * ((double)(b + 1) / 5.0);
+                canvas.FillRect(ix + (double)b * (bw + 0.35), iy + sz - bh, bw, bh, b < filled ? col : dimCol);
+            }
+            return;
+        }
+        if (style == "5Quarters") {
+            canvas.FillEllipse(ix, iy, sz, sz, PdfColor.FromRgb(226, 232, 240));
+            if (cfIcon >= 3) {
+                canvas.FillEllipse(ix, iy, sz, sz, col);
+            } else if (cfIcon == 2) {
+                canvas.FillRect(ix, iy, sz * 0.5, sz, col);
+            } else {
+                canvas.FillRect(midX, iy, sz * 0.5, sz * 0.5, col);
+            }
+            return;
+        }
+        canvas.FillEllipse(ix, iy, sz, sz, col);
     }
 
     static void DrawCellSparkline(PdfCanvas canvas, Workbook wb, Sheet sh, int r, int c,
