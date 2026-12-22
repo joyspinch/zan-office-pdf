@@ -105,7 +105,7 @@ class PdfGStateObj {
 }
 
 // PDF 书签大纲条目（/Outlines）。
-public class PdfOutlineItem {
+internal class PdfOutlineItem {
     public string title;
     public int pageIndex;
     public double topY;

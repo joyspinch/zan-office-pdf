@@ -1028,7 +1028,7 @@ public class PdfTtfFontData {
 }
 
 // 单个 PdfCanvas 实例上的 TrueType 字体使用跟踪器（线程/画布隔离）。
-public class PdfTtfUsage {
+internal class PdfTtfUsage {
     public PdfTtfFontData font;
     public string pdfTag;
     public string subsetName;
