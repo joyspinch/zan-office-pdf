@@ -1196,7 +1196,7 @@ internal class PdfTtfUsage {
 //   5 = CJK Bold      (DengXian-Bold)
 public static class PdfTtfRegistry {
     public const int SlotCount = 6;
-    private static object registryLock = new object();
+    private static string registryLock = "Zan.Office.Pdf.PdfTtfRegistry.registryLock";
     private static bool initialized = false;
     private static PdfTtfFontData[] defaultFonts = null;
     private static Dictionary<string, PdfTtfFontData> familyCache = null;
@@ -1449,10 +1449,16 @@ public static class PdfTtfRegistry {
             if (PdfTtfRegistry.familyTried.ContainsKey(key)) {
                 return PdfTtfRegistry.familyCache.ContainsKey(key) ? PdfTtfRegistry.familyCache[key] : null;
             }
+        }
+        string psFallback = "";
+        string[] paths = PdfTtfRegistry.FamilyCandidatePaths(normFam, bold, italic, out psFallback);
+        PdfTtfFontData loaded = paths.Length > 0 ? PdfTtfRegistry.LoadFirstExisting(paths, psFallback) : null;
+        lock (PdfTtfRegistry.registryLock) {
+            PdfTtfRegistry.EnsureFamilyCache();
+            if (PdfTtfRegistry.familyTried.ContainsKey(key)) {
+                return PdfTtfRegistry.familyCache.ContainsKey(key) ? PdfTtfRegistry.familyCache[key] : null;
+            }
             PdfTtfRegistry.familyTried[key] = true;
-            string psFallback = "";
-            string[] paths = PdfTtfRegistry.FamilyCandidatePaths(normFam, bold, italic, out psFallback);
-            PdfTtfFontData loaded = paths.Length > 0 ? PdfTtfRegistry.LoadFirstExisting(paths, psFallback) : null;
             if (loaded != null) {
                 PdfTtfRegistry.familyCache[key] = loaded;
             }
@@ -1783,6 +1789,10 @@ public static class PdfTtfRegistry {
         }
         PdfTtfRunResolver created = new PdfTtfRunResolver(normLat, normEa, bold, italic);
         lock (PdfTtfRegistry.registryLock) {
+            PdfTtfRunResolver existing = null;
+            if (PdfTtfRegistry.resolverCache.TryGetValue(key, out existing) && existing != null) {
+                return existing;
+            }
             if (PdfTtfRegistry.resolverCache.Count < 256) {
                 PdfTtfRegistry.resolverCache[key] = created;
             }
