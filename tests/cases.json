@@ -8,5 +8,10 @@
     "arc": true,
     "out": "tests/conformance/office_pdf_export.out",
     "src": "tests/conformance/office_pdf_export.zan"
+  },
+  "office_pdf_roundtrip": {
+    "arc": true,
+    "out": "tests/conformance/office_pdf_roundtrip.out",
+    "src": "tests/conformance/office_pdf_roundtrip.zan"
   }
 }

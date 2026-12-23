@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using Zan.Docx;
+using Zan.Office.Core;
+using Zan.Office.Pdf;
+using Zan.Pptx;
+using Zan.Xlsx;
+
+namespace OfficePdfRoundtripTest;
+
+public class Program {
+    private static int failures = 0;
+
+    private static void Check(bool cond, string label) {
+        if (!cond) {
+            failures = failures + 1;
+            Console.WriteLine("FAIL: " + label);
+        }
+    }
+
+    private static bool BytesContainAscii(byte[] hay, string needle) {
+        if (hay == null || needle == null || needle.Length == 0 || hay.Length < needle.Length) { return false; }
+        byte[] nb = Encoding.GetBytes(needle);
+        int limit = hay.Length - nb.Length;
+        for (int i = 0; i <= limit; i = i + 1) {
+            bool match = true;
+            for (int j = 0; j < nb.Length; j = j + 1) {
+                if (hay[i + j] != nb[j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) { return true; }
+        }
+        return false;
+    }
+
+    private static void VerifyPdfEnvelope(byte[] pdf, string tag) {
+        Check(pdf != null && pdf.Length > 256, tag + " non-empty");
+        Check(BytesContainAscii(pdf, "%PDF-1.4"), tag + " header %PDF-1.4");
+        Check(BytesContainAscii(pdf, "/Type /Pages"), tag + " pages dict");
+        Check(BytesContainAscii(pdf, "xref"), tag + " xref table");
+        Check(BytesContainAscii(pdf, "%%EOF"), tag + " EOF trailer");
+    }
+
+    private static void TestDocxRoundtripToPdf() {
+        DocDocument doc = new DocDocument();
+        doc.headerText = "Zan PDF 导出页眉";
+        doc.footerText = "机密报告";
+        doc.headerFooterModified = true;
+
+        DocParagraph p1 = new DocParagraph();
+        DocRunFormat rf = new DocRunFormat();
+        rf.bold = DocTriState.On;
+        rf.szHalf = 32;
+        rf.color = Argb.FromRgb(15, 55, 110);
+        p1.AddRunWith("第一章节：跨平台无头 PDF 排版引擎", rf);
+        doc.AddParagraph(p1);
+
+        DocTable tbl = doc.AddTable(3600, 3600);
+        DocTableRow r0 = tbl.AddRow();
+        ((DocParagraph)r0.AddCell().blocks[0]).AddRun("组件");
+        ((DocParagraph)r0.AddCell().blocks[0]).AddRun("状态");
+        DocTableRow r1 = tbl.AddRow();
+        ((DocParagraph)r1.AddCell().blocks[0]).AddRun("Docx -> PDF");
+        ((DocParagraph)r1.AddCell().blocks[0]).AddRun("Type0 CJK 就绪");
+
+        DocParagraph pBreak = new DocParagraph();
+        DocRun brRun = pBreak.AddRun("");
+        brRun.brType = DocBreakKind.Page;
+        doc.AddParagraph(pBreak);
+        doc.AddText("第二页正文：分页符后段落。");
+
+        byte[] docxBytes = new DocxWriter().Save(doc);
+        if (docxBytes == null) { Check(false, "docxBytes null"); return; }
+        DocDocument reloaded = new DocxReader().Load(docxBytes);
+        if (reloaded == null) { Check(false, "reloaded docx null"); return; }
+        Check(reloaded.BlockCount() >= 3, "docx reload before pdf");
+
+        PdfExportResult res;
+        byte[] pdf = DocxPdfExporter.ExportToBytes(reloaded, out res);
+        Check(res != null && res.ok && res.pageCount >= 2, "docx pdf pageCount >= 2");
+        VerifyPdfEnvelope(pdf, "docx_pdf");
+        Check(BytesContainAscii(pdf, "/Subtype /Type0"), "docx_pdf CJK Type0 encoding");
+        Console.WriteLine("docx_to_pdf=ok");
+    }
+
+    private static void TestXlsxRoundtripToPdf() {
+        Workbook wb = new Workbook();
+        Sheet sh = wb.AddSheet("财务汇总");
+        if (sh == null) { Check(false, "sh null"); return; }
+        CellStyle hdrStyle = new CellStyle();
+        hdrStyle.bold = true;
+        hdrStyle.fillColor = Argb.FromRgb(230, 238, 248);
+        int hdrId = wb.styles.Intern(hdrStyle);
+
+        sh.SetCellText(0, 0, "项目");
+        sh.SetCellText(0, 1, "金额");
+        sh.SetCellStyleCore(0, 0, hdrId);
+        sh.SetCellStyleCore(0, 1, hdrId);
+        sh.SetCellText(1, 0, "核心引擎授权");
+        sh.SetCellValue(1, 1, CellValue.Number(320.5));
+        sh.SetCellText(2, 0, "云端订阅服务");
+        sh.SetCellValue(2, 1, CellValue.Number(679.5));
+        sh.SetCellText(3, 0, "合计");
+        sh.SetFormulaCore(3, 1, "SUM(B2:B3)");
+        sh.SetHyperlinkCore(1, 0, "mailto:audit@local", "", "联系审计", "核心引擎授权");
+
+        byte[] xlsxBytes = XlsxWriter.WriteBytes(wb);
+        if (xlsxBytes == null) { Check(false, "xlsxBytes null"); return; }
+        Workbook reloaded = XlsxReader.LoadBytes(xlsxBytes);
+        if (reloaded == null) { Check(false, "reloaded xlsx null"); return; }
+        Check(reloaded.SheetCount == 2, "xlsx reload before pdf");
+
+        PdfExportResult res;
+        byte[] pdf = XlsxPdfExporter.ExportToBytesForSheet(reloaded, 1, true, out res);
+        Check(res != null && res.ok && res.pageCount == 1, "xlsx pdf pageCount 1");
+        VerifyPdfEnvelope(pdf, "xlsx_pdf");
+        Sheet rsh = reloaded.SheetAt(1);
+        Check(rsh != null && rsh.GetNumber(3, 1) == 1000.0, "xlsx pdf recalc 1000");
+        Check(BytesContainAscii(pdf, "/Subtype /Link"), "xlsx pdf hyperlink annot");
+        Console.WriteLine("xlsx_to_pdf=ok");
+    }
+
+    private static void TestPptxRoundtripToPdf() {
+        Presentation pres = new Presentation();
+        Slide s1 = pres.AddSlide();
+        s1.notesText = "第一页演讲提示：核心架构";
+        s1.AddTextBox(500000, 400000, 7500000, 1000000, "Zan Office 全栈 PDF 导出");
+        s1.AddShape("rect", 500000, 1800000, 3200000, 1500000);
+
+        Slide s2 = pres.AddSlide();
+        s2.notesText = "第二页演讲提示：性能对比";
+        List<string> cats = new List<string>();
+        cats.Add("Q1"); cats.Add("Q2");
+        List<double> vals = new List<double>();
+        vals.Add(120.0); vals.Add(240.0);
+        s2.AddChart(PptChartKind.Bar, "双季增长", cats, vals, 600000, 600000, 6800000, 3600000);
+
+        byte[] pptxBytes = new PptxWriter().Save(pres);
+        if (pptxBytes == null) { Check(false, "pptxBytes null"); return; }
+        Presentation reloaded = new PptxReader().Load(pptxBytes);
+        if (reloaded == null) { Check(false, "reloaded pptx null"); return; }
+        Check(reloaded.SlideCount() == 2, "pptx reload before pdf");
+
+        string notes = PptxPdfExporter.BuildNotesText(reloaded);
+        Check(notes.Contains("核心架构") && notes.Contains("性能对比"), "pptx notes extraction");
+
+        PdfExportResult res;
+        byte[] pdf = PptxPdfExporter.ExportToBytes(reloaded, true, out res);
+        Check(res != null && res.ok && res.pageCount >= 2, "pptx pdf pageCount >= 2");
+        VerifyPdfEnvelope(pdf, "pptx_pdf");
+        Check(BytesContainAscii(pdf, "/Subtype /Type0"), "pptx_pdf CJK Type0 encoding");
+        Console.WriteLine("pptx_to_pdf=ok");
+    }
+
+    public static void Main() {
+        TestDocxRoundtripToPdf();
+        TestXlsxRoundtripToPdf();
+        TestPptxRoundtripToPdf();
+        Console.WriteLine("failures=" + Convert.ToString(failures));
+    }
+}
