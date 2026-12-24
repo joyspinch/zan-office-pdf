@@ -913,7 +913,8 @@ public static partial class DocxPdfExporter {
                     double pt = 11.0;
                     PdfFontMetrics fm = DocxPdfExporter.DominantFontMetrics(doc, pf, seg.spans, out pt);
                     ParagraphStyle style = DocxPdfExporter.BuildParaStyle(pf, pt);
-                    List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(seg.text, fm, style, innerW);
+                    double paraLayoutW = tc.noWrap ? 100000.0 : innerW;
+                    List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(seg.text, fm, style, paraLayoutW);
                     double adv = DocxPdfExporter.LineAdvanceOf(pf, fm, style, seg.text);
                     cl.paraOffsets.Add(cellH - padding);
                     cl.paraLines.Add(lines);

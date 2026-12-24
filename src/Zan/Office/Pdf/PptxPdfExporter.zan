@@ -759,6 +759,20 @@ public static class PptxPdfExporter {
         }
     }
 
+    static void DrawPptTableBorderEdge(PdfCanvas canvas, double x1, double y1, double x2, double y2,
+        bool sideNone, Argb sideCol, double sideW, Argb legacyCol, double legacyW,
+        PdfColor fallbackCol, double fallbackW) {
+        if (sideNone) { return; }
+        PdfColor col = fallbackCol;
+        if (!sideCol.IsNone()) {
+            col = PdfCanvas.ColorFromArgb(sideCol, fallbackCol);
+        } else if (!legacyCol.IsNone()) {
+            col = PdfCanvas.ColorFromArgb(legacyCol, fallbackCol);
+        }
+        double bw = sideW > 0.0 ? sideW : (legacyW > 0.0 ? legacyW : fallbackW);
+        canvas.DrawLine(x1, y1, x2, y2, col, bw, false);
+    }
+
     static void RenderTableOnPdf(PdfCanvas canvas, PptTable tbl, double x, double y, double w, double h,
         PdfColor defStroke, PdfColor defaultInk) {
         int rCnt = tbl.RowCount();
@@ -785,7 +799,10 @@ public static class PptxPdfExporter {
 
         PdfColor hdrFill = PdfColor.FromRgb(30, 58, 138);
         PdfColor bodyFill = PdfColor.FromRgb(248, 250, 252);
+        PdfColor accentSoftFill = PdfColor.FromRgb(226, 232, 240);
+        PdfColor bandColFill = PdfColor.FromRgb(241, 245, 249);
         PdfColor subtleBorder = PdfColor.FromRgb(226, 232, 240);
+        PdfColor totalTopBorder = PdfColor.FromRgb(100, 116, 139);
         bool[] covered = new bool[rCnt * cCnt];
         for (int r = 0; r < rCnt; r = r + 1) {
             PptTableRow row = tbl.rows[r];
@@ -821,19 +838,35 @@ public static class PptxPdfExporter {
                 if (ch < 1.0) { ch = 1.0; }
 
                 bool isHdr = tbl.firstRow && r == 0;
-                bool isBand = tbl.bandRow && (r % 2 == 1);
-                PdfColor fillCol = isHdr ? hdrFill : (isBand ? bodyFill : PdfColor.White);
+                bool isLastRow = tbl.lastRow && (r + rSpan == rCnt) && !isHdr;
+                bool isFirstCol = tbl.firstCol && c == 0 && !isHdr;
+                bool isLastCol = tbl.lastCol && (c + gSpan == cCnt) && !isHdr;
+                bool isBand = tbl.bandRow && (r % 2 == 1) && !isHdr && !isLastRow;
+                bool isBandCol = tbl.bandCol && (c % 2 == 1) && !isHdr && !isFirstCol && !isLastCol;
+                PdfColor fillCol = PdfColor.White;
+                if (isHdr) { fillCol = hdrFill; }
+                else if (isLastRow || isFirstCol || isLastCol) { fillCol = accentSoftFill; }
+                else if (isBand) { fillCol = bodyFill; }
+                else if (isBandCol) { fillCol = bandColFill; }
                 if (tc != null && !tc.fillColor.IsNone()) {
                     fillCol = PdfCanvas.ColorFromArgb(tc.fillColor, fillCol);
                 }
                 canvas.FillRect(cx, cy, cw, ch, fillCol);
-                PdfColor bCol = subtleBorder;
-                double bW = 0.6;
-                if (tc != null && !tc.borderColor.IsNone()) {
-                    bCol = PdfCanvas.ColorFromArgb(tc.borderColor, subtleBorder);
-                }
-                if (tc != null && tc.borderWidthPt > 0.0) { bW = tc.borderWidthPt; }
-                canvas.StrokeRect(cx, cy, cw, ch, bCol, bW, false);
+                Argb legCol = tc != null ? tc.borderColor : Argb.None();
+                double legW = tc != null ? tc.borderWidthPt : 0.0;
+                PptxPdfExporter.DrawPptTableBorderEdge(canvas, cx, cy, cx + cw, cy,
+                    tc != null && tc.borderTopNone, tc != null ? tc.borderTopColor : Argb.None(),
+                    tc != null ? tc.borderTopWidthPt : 0.0, legCol, legW,
+                    isLastRow ? totalTopBorder : subtleBorder, isLastRow ? 1.2 : 0.6);
+                PptxPdfExporter.DrawPptTableBorderEdge(canvas, cx, cy + ch, cx + cw, cy + ch,
+                    tc != null && tc.borderBottomNone, tc != null ? tc.borderBottomColor : Argb.None(),
+                    tc != null ? tc.borderBottomWidthPt : 0.0, legCol, legW, subtleBorder, 0.6);
+                PptxPdfExporter.DrawPptTableBorderEdge(canvas, cx, cy, cx, cy + ch,
+                    tc != null && tc.borderLeftNone, tc != null ? tc.borderLeftColor : Argb.None(),
+                    tc != null ? tc.borderLeftWidthPt : 0.0, legCol, legW, subtleBorder, 0.6);
+                PptxPdfExporter.DrawPptTableBorderEdge(canvas, cx + cw, cy, cx + cw, cy + ch,
+                    tc != null && tc.borderRightNone, tc != null ? tc.borderRightColor : Argb.None(),
+                    tc != null ? tc.borderRightWidthPt : 0.0, legCol, legW, subtleBorder, 0.6);
 
                 if (tc != null && tc.txBody != null && tc.txBody.paras.Count > 0) {
                     PdfColor cellInk = isHdr ? PdfColor.White : defaultInk;
