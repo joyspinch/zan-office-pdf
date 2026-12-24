@@ -631,11 +631,31 @@ public static partial class DocxPdfExporter {
         if (colCount <= 0) { return null; }
         if (colCount > 32) { colCount = 32; }
 
+        double[] cellHintW = new double[colCount];
+        if (subTbl.grid.Count < colCount) {
+            for (int hr = 0; hr < subTbl.rows.Count; hr = hr + 1) {
+                DocTableRow dr = subTbl.rows[hr];
+                int gc = 0;
+                for (int hc = 0; hc < dr.cells.Count && gc < colCount; hc = hc + 1) {
+                    DocTableCell dc = dr.cells[hc];
+                    int sp = dc.span > 1 ? dc.span : 1;
+                    if (sp == 1 && cellHintW[gc] <= 0.0) {
+                        if (dc.width > 0) {
+                            cellHintW[gc] = Units.PointsFromTwips(dc.width);
+                        } else if (dc.widthPct > 0) {
+                            cellHintW[gc] = availW * (dc.widthPct / 5000.0);
+                        }
+                    }
+                    gc = gc + sp;
+                }
+            }
+        }
         double[] colW = new double[colCount];
         double totalW = 0.0;
         for (int c = 0; c < colCount; c = c + 1) {
             double wPt = (c < subTbl.grid.Count && subTbl.grid[c] > 0)
-                ? Units.PointsFromTwips(subTbl.grid[c]) : (availW / colCount);
+                ? Units.PointsFromTwips(subTbl.grid[c])
+                : (cellHintW[c] > 0.0 ? cellHintW[c] : (availW / colCount));
             colW[c] = wPt;
             totalW = totalW + wPt;
         }
@@ -961,8 +981,12 @@ public static partial class DocxPdfExporter {
                 for (int ci = 0; ci < dr.cells.Count && gc < colCount; ci = ci + 1) {
                     DocTableCell dc = dr.cells[ci];
                     int sp = dc.span > 0 ? dc.span : 1;
-                    if (sp == 1 && dc.width > 0 && cellHintW[gc] <= 0.0) {
-                        cellHintW[gc] = Units.PointsFromTwips(dc.width);
+                    if (sp == 1 && cellHintW[gc] <= 0.0) {
+                        if (dc.width > 0) {
+                            cellHintW[gc] = Units.PointsFromTwips(dc.width);
+                        } else if (dc.widthPct > 0) {
+                            cellHintW[gc] = boxW * (dc.widthPct / 5000.0);
+                        }
                     }
                     gc = gc + sp;
                 }

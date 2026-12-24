@@ -508,6 +508,68 @@ public static class PptxPdfExporter {
                 ? (tb.lnSpcReduction / 100000.0) : 0.0;
             double curScale = autoScale;
 
+            string vertMode = tb.vert != null ? tb.vert : "";
+            if (vertMode == "vert" || vertMode == "vert270" || vertMode == "eaVert" || vertMode == "wordArtVert") {
+                List<PptPdfParaLayout> vLayouts = new List<PptPdfParaLayout>();
+                double vTotalH = PptxPdfExporter.BuildBoxLayouts(tb, boxH, curScale, lnRed, vLayouts);
+                bool vCanShrink = tb.autofitKind != 1
+                    && (tb.autofitKind == 2 || tb.bodyPrXml == null || tb.bodyPrXml.IndexOf("noAutofit") < 0);
+                if (vCanShrink && boxW > 12.0) {
+                    for (int iter = 0; iter < 3 && vTotalH > boxW + 1.5 && curScale > 0.50; iter = iter + 1) {
+                        double ratio = (boxW / vTotalH) * 0.96;
+                        if (ratio > 0.92) { ratio = 0.92; }
+                        if (ratio < 0.60) { ratio = 0.60; }
+                        curScale = curScale * ratio;
+                        if (curScale < 0.50) { curScale = 0.50; }
+                        vLayouts.Clear();
+                        vTotalH = PptxPdfExporter.BuildBoxLayouts(tb, boxH, curScale, lnRed, vLayouts);
+                    }
+                }
+                double rotAngle = vertMode == "vert270" ? 90.0 : -90.0;
+                double hOff = 0.0;
+                if (tb.anchor == "ctr") { hOff = (boxW - vTotalH) * 0.5; }
+                else if (tb.anchor == "b") { hOff = boxW - vTotalH; }
+                if (hOff < 0.0) { hOff = 0.0; }
+
+                canvas.PushClip(x + 0.5, y + 0.5, w - 1.0, h - 1.0);
+                double colPos = 0.0;
+                for (int pi = 0; pi < vLayouts.Count; pi = pi + 1) {
+                    PptPdfParaLayout pl = vLayouts[pi];
+                    PptParagraph p = tb.paras[pi];
+                    if (pi > 0) {
+                        colPos = colPos + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
+                    }
+                    PdfColor lineInk = shapeInk;
+                    if (pl.spans.Count > 0 && pl.spans[0].fmt != null) {
+                        lineInk = PdfCanvas.ColorFromArgb(pl.spans[0].fmt.EffectiveColor(), shapeInk);
+                    }
+                    if (pl.lines.Count == 0) {
+                        colPos = colPos + pl.lineAdv;
+                    } else {
+                        for (int li = 0; li < pl.lines.Count; li = li + 1) {
+                            LayoutLine ln = pl.lines[li];
+                            string lineText = ln.text != null ? ln.text : "";
+                            if (li == 0 && pl.bulletPrefix != "") {
+                                lineText = pl.bulletPrefix + " " + lineText;
+                            }
+                            if (lineText != "") {
+                                double cx = rotAngle < 0.0
+                                    ? (x + w - padR - hOff - (colPos + pl.lineAdv * 0.5))
+                                    : (x + padX + hOff + (colPos + pl.lineAdv * 0.5));
+                                double cy = rotAngle < 0.0
+                                    ? (y + padY + ln.startX + ln.width * 0.5)
+                                    : (y + h - padB - (ln.startX + ln.width * 0.5));
+                                canvas.DrawTextRotatedCenterAlpha(cx, cy, lineText, pl.fontPt, lineInk, rotAngle, 1.0);
+                            }
+                            colPos = colPos + pl.lineAdv;
+                        }
+                    }
+                    colPos = colPos + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
+                }
+                canvas.PopClip();
+                continue;
+            }
+
             int colCnt = tb.numCol > 1 ? tb.numCol : 1;
             if (colCnt > 16) { colCnt = 16; }
             double colGap = 0.0;

@@ -346,7 +346,7 @@ public static partial class DocxPdfExporter {
 
         bool fnAssigned = false;
         bool recordedParaPage = false;
-        int headingLv = DocxPdfExporter.HeadingLevelFromStyleId(pf.styleId);
+        int headingLv = (pf.outlineLvl >= 0 && pf.outlineLvl <= 8) ? pf.outlineLvl : DocxPdfExporter.HeadingLevelFromStyleId(pf.styleId);
         bool bookmarkAdded = false;
         double fnNewH = fnTracker != null ? fnTracker.MeasureParaFootnotes(doc, paraIdx) : 0.0;
 
