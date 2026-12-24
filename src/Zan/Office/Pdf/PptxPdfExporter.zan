@@ -1537,7 +1537,7 @@ public static class PptxPdfExporter {
             if (!domSet && !r.isBr && r.text != null && r.text != "") {
                 domSet = true;
                 domBold = r.runFormat.bold == PptTriState.On;
-                domLat = r.runFormat.fontName != null ? r.runFormat.fontName : "";
+                domLat = (r.runFormat.fontName != null && r.runFormat.fontName.Length > 0) ? r.runFormat.fontName : (r.runFormat.csFont != null ? r.runFormat.csFont : "");
                 domEa = r.runFormat.eastAsia != null ? r.runFormat.eastAsia : "";
             }
             if (r.isBr) {
@@ -1671,7 +1671,7 @@ public static class PptxPdfExporter {
                     PptRunFormat rf = rs.fmt;
                     double spt = (rf != null && rf.sz > 0 ? (rf.sz / 100.0) : defaultPt) * fontScale;
                     bool sb2 = rf != null && rf.bold == PptTriState.On;
-                    string fn = (rf != null && rf.fontName != null) ? rf.fontName : "";
+                    string fn = (rf != null && rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : ((rf != null && rf.csFont != null) ? rf.csFont : "");
                     string ea = (rf != null && rf.eastAsia != null) ? rf.eastAsia : "";
                     mspans.Add(new TextMetricSpan(rs.byteStart, rs.byteEnd, new PdfFontMetrics(spt, sb2, fn, ea)));
                 }
@@ -1745,9 +1745,10 @@ public static class PptxPdfExporter {
                 effCharExtra = effCharExtra + (rf.spc / 100.0);
             }
             PdfColor ink = PdfCanvas.ColorFromArgb(rf.EffectiveColor(), defaultInk);
+            string effFont = (rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : (rf.csFont != null ? rf.csFont : "");
             Argb hl = rf.EffectiveHighlight();
             if (!hl.IsNone()) {
-                double hw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, rf.fontName, rf.eastAsia);
+                double hw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, effFont, rf.eastAsia);
                 canvas.FillRect(curX, runBaseY - szPt * 0.85, hw, szPt * 1.05,
                     PdfCanvas.ColorFromArgb(hl, PdfColor.FromRgb(255, 255, 120)));
             }
@@ -1755,12 +1756,13 @@ public static class PptxPdfExporter {
             bool customUnder = under && !uClr.IsNone();
             double xStart = curX;
             curX = canvas.DrawTextRunJustifiedTabbedEx(curX, runBaseY, slice, szPt,
-                ink, bold, italic, under && !customUnder, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, boxX + ln.startX, pl.tabAdvance);
+                ink, bold, italic, under && !customUnder, strike, ln.spaceExtra, effCharExtra, effFont, rf.eastAsia, boxX + ln.startX, pl.tabAdvance);
             if (customUnder && curX > xStart) {
                 double ulw = szPt >= 24.0 ? 1.1 : 0.75;
                 double uy = runBaseY + szPt * 0.14;
                 PdfColor uPdfCol = PdfCanvas.ColorFromArgb(uClr, ink);
-                canvas.DrawLine(xStart, uy, curX, uy, uPdfCol, ulw, false);
+                bool uDash = rf.underline == "dotted" || rf.underline == "dash" || rf.underline == "dashLong" || rf.underline == "dotDash";
+                canvas.DrawLine(xStart, uy, curX, uy, uPdfCol, ulw, uDash);
                 if (rf.underline == "dbl") {
                     canvas.DrawLine(xStart, uy + ulw * 1.8, curX, uy + ulw * 1.8, uPdfCol, ulw, false);
                 }

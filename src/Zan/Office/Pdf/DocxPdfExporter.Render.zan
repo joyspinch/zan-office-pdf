@@ -1638,6 +1638,7 @@ public static partial class DocxPdfExporter {
             if (pf.jc == "center") { segAlign = HAlign.Center; }
             else if (pf.jc == "right" || pf.jc == "end") { segAlign = HAlign.Right; }
             else if (pf.jc == "both") { segAlign = HAlign.Justify; }
+            else if (pf.jc == "" && pf.bidi == DocTriState.On) { segAlign = HAlign.Right; }
         }
         bool firstPb = pf.pageBreakBefore == DocTriState.On;
         List<double> segTabs = null;
@@ -1847,6 +1848,7 @@ public static partial class DocxPdfExporter {
         if (pf.jc == "center") { st.align = HAlign.Center; }
         else if (pf.jc == "right" || pf.jc == "end") { st.align = HAlign.Right; }
         else if (pf.jc == "both") { st.align = HAlign.Justify; }
+        else if (pf.jc == "" && pf.bidi == DocTriState.On) { st.align = HAlign.Right; }
         else { st.align = HAlign.Left; }
         int effLeftTw = pf.EffectiveLeftTwips(domPt);
         int effRightTw = pf.EffectiveRightTwips(domPt);
