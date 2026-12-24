@@ -1385,6 +1385,7 @@ public static partial class DocxPdfExporter {
             if (slice == "" || slice == "\n") { continue; }
             slice = DocxPdfExporter.EvalFieldTokens(slice, pageNum, totalPages, dateStr, timeStr);
             DocRunFormat rf = sp.fmt;
+            if (rf != null && (rf.caps == DocTriState.On || rf.smallCaps == DocTriState.On)) { slice = DocxPdfExporter.ApplyAsciiCaps(slice); }
             double szPt = rf.szHalf > 0 ? (rf.szHalf / 2.0) : domPt;
             double runBaseY = baseY;
             if (rf.vertAlign == "superscript") {
@@ -1516,6 +1517,7 @@ public static partial class DocxPdfExporter {
 
             string txt = r.text == null ? "" : DocxPdfExporter.EvalDateTimeTokens(r.text, dateStr, timeStr);
             if (txt == "") { continue; }
+            if (eff != null && (eff.caps == DocTriState.On || eff.smallCaps == DocTriState.On)) { txt = DocxPdfExporter.ApplyAsciiCaps(txt); }
             string ff = Encoding.Utf8FromCodePoint(12);
             int ffIdx = txt.IndexOf(ff);
             if (ffIdx < 0) {
@@ -1692,6 +1694,23 @@ public static partial class DocxPdfExporter {
             if (minimum > adv) { return minimum; }
         }
         return adv;
+    }
+
+    static string ApplyAsciiCaps(string s) {
+        if (s == null || s.Length == 0) { return s == null ? "" : s; }
+        int n = s.Length;
+        bool changed = false;
+        byte[] buf = new byte[n];
+        for (int i = 0; i < n; i++) {
+            int b = s.ByteAt(i);
+            if (b >= 97 && b <= 122) {
+                buf[i] = (byte)(b - 32);
+                changed = true;
+            } else {
+                buf[i] = (byte)b;
+            }
+        }
+        return changed ? buf.ToStr(0, n) : s;
     }
 
     static PdfColor HighlightColor(string name) {

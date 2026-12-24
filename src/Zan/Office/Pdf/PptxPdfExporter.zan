@@ -1215,6 +1215,23 @@ public static class PptxPdfExporter {
         return PptxPdfExporter.LayoutParaScaled(p, boxW, bulletPrefix, defaultPt, 1.0, 0.0);
     }
 
+    static string ApplyAsciiCaps(string s) {
+        if (s == null || s.Length == 0) { return s == null ? "" : s; }
+        int n = s.Length;
+        bool changed = false;
+        byte[] buf = new byte[n];
+        for (int i = 0; i < n; i++) {
+            int b = s.ByteAt(i);
+            if (b >= 97 && b <= 122) {
+                buf[i] = (byte)(b - 32);
+                changed = true;
+            } else {
+                buf[i] = (byte)b;
+            }
+        }
+        return changed ? buf.ToStr(0, n) : s;
+    }
+
     static PptPdfParaLayout LayoutParaScaled(PptParagraph p, double boxW, string bulletPrefix, double defaultPt, double fontScale, double lnSpcReduction) {
         StringBuilder sb = new StringBuilder();
         List<PptPdfRunSpan> spans = new List<PptPdfRunSpan>();
@@ -1242,9 +1259,13 @@ public static class PptxPdfExporter {
                 spans.Add(new PptPdfRunSpan(bytePos, bytePos + 1, r.runFormat));
                 bytePos = bytePos + 1;
             } else if (r.text != null && r.text != "") {
-                sb.Append(r.text);
-                spans.Add(new PptPdfRunSpan(bytePos, bytePos + r.text.Length, r.runFormat));
-                bytePos = bytePos + r.text.Length;
+                string rt = r.text;
+                if (r.runFormat != null && (r.runFormat.cap == "all" || r.runFormat.cap == "small")) {
+                    rt = PptxPdfExporter.ApplyAsciiCaps(rt);
+                }
+                sb.Append(rt);
+                spans.Add(new PptPdfRunSpan(bytePos, bytePos + rt.Length, r.runFormat));
+                bytePos = bytePos + rt.Length;
             }
         }
 
@@ -1385,6 +1406,7 @@ public static class PptxPdfExporter {
             string slice = pl.text.Substring(os, oe - os);
             if (slice == "" || slice == "\n") { continue; }
             PptRunFormat rf = sp.fmt;
+            if (rf.cap == "all" || rf.cap == "small") { slice = PptxPdfExporter.ApplyAsciiCaps(slice); }
             double szPt = rf.sz > 0 ? ((rf.sz / 100.0) * pl.fontScale) : pl.fontPt;
             double runBaseY = baseY;
             if (rf.baseline > 0) {
@@ -1483,6 +1505,15 @@ public static class PptxPdfExporter {
             if (lw < 0.5) { lw = 0.5; }
             if (lw > 8.0) { lw = 8.0; }
             vis.lineWidth = lw;
+        }
+        if (sp.lineDash != null && sp.lineDash != "" && sp.lineDash != "solid") {
+            vis.lineDashed = true;
+        }
+        if (sp.lineHeadEnd != null && sp.lineHeadEnd != "") {
+            vis.lineHeadEnd = sp.lineHeadEnd;
+        }
+        if (sp.lineTailEnd != null && sp.lineTailEnd != "") {
+            vis.lineTailEnd = sp.lineTailEnd;
         }
         if (sp.hasGradFill && !sp.gradStartColor.IsNone()) {
             vis.hasFill = true;
