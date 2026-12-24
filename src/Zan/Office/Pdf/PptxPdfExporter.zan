@@ -37,6 +37,9 @@ class PptPdfParaLayout {
     public Argb bulletColor;
     public string bulletFont;
     public string algn;
+    public double tabAdvance;
+    public List<double> tabStops;
+    public List<string> tabAligns;
 
     public PptPdfParaLayout(string text, double fontPt, double lineAdv) {
         this.text = text;
@@ -52,6 +55,9 @@ class PptPdfParaLayout {
         this.bulletColor = Argb.None();
         this.bulletFont = "";
         this.algn = "";
+        this.tabAdvance = 0.0;
+        this.tabStops = null;
+        this.tabAligns = null;
     }
 }
 
@@ -1608,6 +1614,28 @@ public static class PptxPdfExporter {
             if (indentPt != 0.0) { st.firstLineIndent = indentPt; }
         }
 
+        double tabAdvPt = 0.0;
+        if (p.paraFormat.defTabSz > 0) {
+            tabAdvPt = Units.PointsFromEmu(p.paraFormat.defTabSz);
+            if (tabAdvPt > 0.0) { st.tabAdvance = tabAdvPt; }
+        }
+        List<double> tabStopsPt = null;
+        List<string> tabAlignsPdf = null;
+        if (p.paraFormat.tabPosEmu != null && p.paraFormat.tabPosEmu.Count > 0) {
+            tabStopsPt = new List<double>();
+            tabAlignsPdf = new List<string>();
+            for (int ti = 0; ti < p.paraFormat.tabPosEmu.Count; ti = ti + 1) {
+                int tp = p.paraFormat.tabPosEmu[ti];
+                if (tp <= 0) { continue; }
+                tabStopsPt.Add(Units.PointsFromEmu(tp));
+                string ta = p.paraFormat.TabAlgnAt(ti);
+                if (ta == "ctr") { tabAlignsPdf.Add("center"); }
+                else if (ta == "r") { tabAlignsPdf.Add("right"); }
+                else if (ta == "dec") { tabAlignsPdf.Add("decimal"); }
+                else { tabAlignsPdf.Add("left"); }
+            }
+            if (tabStopsPt.Count > 0) { st.tabStops = tabStopsPt; }
+        }
         double adv = TextLayoutEngine.LineAdvance(fm, st);
         if (p.paraFormat.lnSpcPts > 0) {
             adv = p.paraFormat.lnSpcPts / 100.0;
@@ -1623,6 +1651,9 @@ public static class PptxPdfExporter {
         pl.bulletColor = p.paraFormat.EffectiveBuColor();
         pl.bulletFont = bFont;
         pl.algn = algn == null ? "" : algn;
+        pl.tabAdvance = tabAdvPt;
+        pl.tabStops = tabStopsPt;
+        pl.tabAligns = tabAlignsPdf;
         List<TextMetricSpan> mspans = null;
         if (spans.Count > 1) {
             bool hasDiff = false;
@@ -1679,6 +1710,10 @@ public static class PptxPdfExporter {
         double curX = boxX + ln.startX;
         int lineStart = ln.byteStart;
         int lineEnd = ln.byteEnd;
+        bool hasCustomTabs = pl.tabStops != null && pl.tabStops.Count > 0;
+        if (hasCustomTabs) {
+            canvas.SetActiveTabStopsEx(pl.tabStops, pl.tabAligns, null);
+        }
         for (int i = 0; i < pl.spans.Count; i = i + 1) {
             PptPdfRunSpan sp = pl.spans[i];
             int os = sp.byteStart > lineStart ? sp.byteStart : lineStart;
@@ -1716,7 +1751,10 @@ public static class PptxPdfExporter {
                     PdfCanvas.ColorFromArgb(hl, PdfColor.FromRgb(255, 255, 120)));
             }
             curX = canvas.DrawTextRunJustifiedTabbedEx(curX, runBaseY, slice, szPt,
-                ink, bold, italic, under, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, boxX + ln.startX, 0.0);
+                ink, bold, italic, under, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, boxX + ln.startX, pl.tabAdvance);
+        }
+        if (hasCustomTabs) {
+            canvas.SetActiveTabStops(null);
         }
     }
 

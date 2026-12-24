@@ -343,6 +343,61 @@ public static partial class DocxPdfExporter {
         canvas.current = saved;
     }
 
+    static void DrawPageBorderEdge(PdfCanvas canvas, DocBorderEdge e, double x1, double y1, double x2, double y2, double inDx, double inDy) {
+        if (e == null || !e.IsSet() || e.IsNone()) { return; }
+        double lw = e.sz > 0 ? (e.sz / 8.0) : 0.75;
+        if (lw < 0.35) { lw = 0.35; }
+        if (lw > 6.0) { lw = 6.0; }
+        PdfColor col = PdfCanvas.ColorFromArgb(e.color, PdfColor.FromRgb(51, 65, 85));
+        bool dashed = e.val == "dashed" || e.val == "dotted";
+        canvas.DrawLine(x1, y1, x2, y2, col, lw, dashed);
+        if (e.val == "double") {
+            double gap = lw + 1.5;
+            canvas.DrawLine(x1 + inDx * gap, y1 + inDy * gap, x2 + inDx * gap, y2 + inDy * gap, col, lw, false);
+        }
+    }
+
+    static void RenderPageBorders(PdfCanvas canvas, DocDocument doc, DocPdfFlowState flow) {
+        if (doc == null || doc.page == null || doc.page.pageBorders == null || !doc.page.pageBorders.AnySet() || flow == null) { return; }
+        DocBorderSet bs = doc.page.pageBorders;
+        string disp = doc.page.pageBorderDisplay != null ? doc.page.pageBorderDisplay : "";
+        bool fromText = doc.page.pageBorderOffsetFrom == "text";
+        int total = canvas.PageCount();
+        PdfCanvasPage saved = canvas.current;
+        for (int pi = 0; pi < total; pi = pi + 1) {
+            if (disp == "firstPage" && pi > 0) { continue; }
+            if (disp == "notFirstPage" && pi == 0) { continue; }
+            double pW = flow.PageWAt(pi);
+            double pH = flow.PageHAt(pi);
+            double x0 = 24.0;
+            double y0 = 24.0;
+            double x1 = pW - 24.0;
+            double y1 = pH - 24.0;
+            if (fromText) {
+                double pML = flow.MLeftAt(pi);
+                double pMT = flow.MTopAt(pi);
+                double pMB = flow.MBottomAt(pi);
+                double pCW = flow.ContentWAt(pi);
+                double pad = 8.0;
+                x0 = pML - pad;
+                if (x0 < 12.0) { x0 = 12.0; }
+                y0 = pMT - pad;
+                if (y0 < 12.0) { y0 = 12.0; }
+                x1 = pML + pCW + pad;
+                if (x1 > pW - 12.0) { x1 = pW - 12.0; }
+                y1 = pH - pMB + pad;
+                if (y1 > pH - 12.0) { y1 = pH - 12.0; }
+            }
+            if (x1 <= x0 + 4.0 || y1 <= y0 + 4.0) { continue; }
+            canvas.current = canvas.pages[pi];
+            DocxPdfExporter.DrawPageBorderEdge(canvas, bs.top, x0, y0, x1, y0, 0.0, 1.0);
+            DocxPdfExporter.DrawPageBorderEdge(canvas, bs.bottom, x0, y1, x1, y1, 0.0, -1.0);
+            DocxPdfExporter.DrawPageBorderEdge(canvas, bs.left, x0, y0, x0, y1, 1.0, 0.0);
+            DocxPdfExporter.DrawPageBorderEdge(canvas, bs.right, x1, y0, x1, y1, -1.0, 0.0);
+        }
+        canvas.current = saved;
+    }
+
     static void RenderEndnotes(PdfCanvas canvas, DocDocument doc, DocPdfFootnoteTracker fnTracker, DocPdfFlowState flow) {
         if (doc == null || doc.endnotes == null || doc.endnotes.Count == 0 || flow == null) { return; }
         double enPt = 9.5;
@@ -1538,6 +1593,14 @@ public static partial class DocxPdfExporter {
             double xStart = curX;
             curX = canvas.DrawTextRunJustifiedTabbedEx(curX, runBaseY, slice, szPt,
                 ink, bold, italic, under, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, lineOriginX, 0.0);
+            if (rf.border != null && rf.border.IsSet() && !rf.border.IsNone() && curX > xStart) {
+                double bw = rf.border.sz > 0 ? (rf.border.sz / 8.0) : 0.5;
+                if (bw < 0.35) { bw = 0.35; }
+                if (bw > 3.0) { bw = 3.0; }
+                PdfColor bCol = PdfCanvas.ColorFromArgb(rf.border.color, ink);
+                bool bDash = rf.border.val == "dashed" || rf.border.val == "dotted";
+                canvas.StrokeRect(xStart, runBaseY - szPt * 0.85, curX - xStart, szPt * 1.05, bCol, bw, bDash);
+            }
             if (dstrike && curX > xStart) {
                 double lw = szPt >= 24.0 ? 0.9 : 0.6;
                 double syMid = runBaseY - szPt * 0.30;

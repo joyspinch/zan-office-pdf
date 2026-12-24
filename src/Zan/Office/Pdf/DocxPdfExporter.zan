@@ -154,6 +154,7 @@ public static partial class DocxPdfExporter {
         DocxPdfExporter.RenderFootnotes(canvas, doc, fnTracker, flow);
         DocxPdfExporter.RenderColumnSeparators(canvas, flow);
         DocxPdfExporter.RenderHeadersAndFooters(canvas, doc, flow, dateStr, timeStr);
+        DocxPdfExporter.RenderPageBorders(canvas, doc, flow);
         DocxPdfExporter.RenderWatermarks(canvas, doc, flow);
 
         byte[] data = canvas.ToBytes();
