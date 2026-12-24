@@ -274,6 +274,18 @@ class Program {
         string sUpper = PageStream(DocxPdfExporter.ExportToBytes(docUpper, out res), 0);
         string sLower = PageStream(DocxPdfExporter.ExportToBytes(docLower, out res), 0);
         Check(sCaps == sUpper && sCaps != sLower, "word caps and vanish stream equivalence");
+
+        DocDocument docBidi = new DocDocument();
+        DocParagraph pBidi = docBidi.AddText("");
+        pBidi.paraFormat.SetBidi(true);
+        pBidi.AddRunWith("RtlUnder", new DocRunFormat().SetUnderline("dashed").SetUnderlineColor(Argb.FromRgb(220, 38, 38)));
+        DocDocument docRight = new DocDocument();
+        DocParagraph pRight = docRight.AddText("");
+        pRight.paraFormat.jc = "right";
+        pRight.AddRunWith("RtlUnder", new DocRunFormat().SetUnderline("dashed").SetUnderlineColor(Argb.FromRgb(220, 38, 38)));
+        string sBidi = PageStream(DocxPdfExporter.ExportToBytes(docBidi, out res), 0);
+        string sRight = PageStream(DocxPdfExporter.ExportToBytes(docRight, out res), 0);
+        Check(sBidi == sRight && sBidi != sLower && sBidi.Contains(" d\n"), "word bidi right align and dashed custom underline");
     }
 
     static void PptParity() {
@@ -362,6 +374,18 @@ class Program {
         string pUp = PageStream(PptxPdfExporter.ExportToBytes(presUp, out res), 0);
         string pLo = PageStream(PptxPdfExporter.ExportToBytes(presLo, out res), 0);
         Check(pCap == pUp && pCap != pLo, "ppt rPr cap=all stream equivalence");
+
+        Presentation presRtl = new Presentation();
+        PptShape rtlSp = presRtl.AddSlide().AddTextBox(400000, 300000, 3000000, 800000, "RtlCsUnder");
+        rtlSp.txBody.paras[0].paraFormat.SetRtl(true);
+        rtlSp.txBody.paras[0].runs[0].runFormat.SetCsFont("Courier New").SetUnderline("dotted").SetUnderlineColor(Argb.FromRgb(220, 38, 38));
+        Presentation presRight = new Presentation();
+        PptShape rightSp = presRight.AddSlide().AddTextBox(400000, 300000, 3000000, 800000, "RtlCsUnder");
+        rightSp.txBody.paras[0].paraFormat.algn = "r";
+        rightSp.txBody.paras[0].runs[0].runFormat.SetFont("Courier New").SetUnderline("dotted").SetUnderlineColor(Argb.FromRgb(220, 38, 38));
+        string pRtl = PageStream(PptxPdfExporter.ExportToBytes(presRtl, out res), 0);
+        string pRight = PageStream(PptxPdfExporter.ExportToBytes(presRight, out res), 0);
+        Check(pRtl == pRight && pRtl != pLo && pRtl.Contains(" d\n"), "ppt rtl right align, csFont fallback and dotted uFill");
     }
 
     static int Main() {
