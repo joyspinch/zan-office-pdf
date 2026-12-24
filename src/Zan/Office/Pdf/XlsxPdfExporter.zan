@@ -444,7 +444,7 @@ public static class XlsxPdfExporter {
                 int cEnd = cCur;
                 while (cCur <= ar.maxCol) {
                     double w = colW[cCur];
-                    if (!forceSinglePageW && cCur > cStart && acc + w > availW) { break; }
+                    if (!forceSinglePageW && cCur > cStart && (acc + w > availW || sh.HasColPageBreak(cCur))) { break; }
                     acc = acc + w;
                     cEnd = cCur;
                     cCur = cCur + 1;
@@ -467,7 +467,7 @@ public static class XlsxPdfExporter {
                 int rEnd = rCur;
                 while (rCur <= ar.maxRow) {
                     double h = rowH[rCur];
-                    if (!forceSinglePageH && rCur > rStart && acc + h > availH) { break; }
+                    if (!forceSinglePageH && rCur > rStart && (acc + h > availH || sh.HasRowPageBreak(rCur))) { break; }
                     acc = acc + h;
                     rEnd = rCur;
                     rCur = rCur + 1;
