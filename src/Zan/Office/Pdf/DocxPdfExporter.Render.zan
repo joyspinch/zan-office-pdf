@@ -1385,6 +1385,7 @@ public static partial class DocxPdfExporter {
             if (slice == "" || slice == "\n") { continue; }
             slice = DocxPdfExporter.EvalFieldTokens(slice, pageNum, totalPages, dateStr, timeStr);
             DocRunFormat rf = sp.fmt;
+            if (rf != null && rf.vanish == DocTriState.On) { continue; }
             if (rf != null && (rf.caps == DocTriState.On || rf.smallCaps == DocTriState.On)) { slice = DocxPdfExporter.ApplyAsciiCaps(slice); }
             double szPt = rf.szHalf > 0 ? (rf.szHalf / 2.0) : domPt;
             double runBaseY = baseY;
@@ -1399,7 +1400,8 @@ public static partial class DocxPdfExporter {
             }
             bool bold = rf.bold == DocTriState.On;
             bool italic = (rf.italic == DocTriState.On) || sp.isMath;
-            bool strike = rf.strike == DocTriState.On;
+            bool dstrike = rf.dstrike == DocTriState.On;
+            bool strike = (rf.strike == DocTriState.On) && !dstrike;
             bool under = (rf.underline != "" && rf.underline != "none") || sp.isHyperlink;
             PdfColor linkInk = sp.isHyperlink ? PdfColor.FromRgb(5, 99, 193)
                 : (sp.isMath ? PdfColor.FromRgb(30, 64, 175) : defInk);
@@ -1425,6 +1427,12 @@ public static partial class DocxPdfExporter {
             double xStart = curX;
             curX = canvas.DrawTextRunJustifiedTabbedEx(curX, runBaseY, slice, szPt,
                 ink, bold, italic, under, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, lineOriginX, 0.0);
+            if (dstrike && curX > xStart) {
+                double lw = szPt >= 24.0 ? 0.9 : 0.6;
+                double syMid = runBaseY - szPt * 0.30;
+                canvas.DrawLine(xStart, syMid - lw * 1.4, curX, syMid - lw * 1.4, ink, lw, false);
+                canvas.DrawLine(xStart, syMid + lw * 1.4, curX, syMid + lw * 1.4, ink, lw, false);
+            }
             if (sp.isHyperlink && sp.hyperlinkUrl != null && sp.hyperlinkUrl != "" && curX > xStart) {
                 canvas.AddLinkAnnotation(xStart, runBaseY - szPt * 0.9, curX - xStart, szPt * 1.15, sp.hyperlinkUrl);
             }
@@ -1515,6 +1523,7 @@ public static partial class DocxPdfExporter {
                 bytePos = bytePos + 1;
             }
 
+            if (eff != null && eff.vanish == DocTriState.On) { continue; }
             string txt = r.text == null ? "" : DocxPdfExporter.EvalDateTimeTokens(r.text, dateStr, timeStr);
             if (txt == "") { continue; }
             if (eff != null && (eff.caps == DocTriState.On || eff.smallCaps == DocTriState.On)) { txt = DocxPdfExporter.ApplyAsciiCaps(txt); }
