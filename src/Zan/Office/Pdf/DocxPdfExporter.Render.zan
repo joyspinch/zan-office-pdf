@@ -1569,6 +1569,7 @@ public static partial class DocxPdfExporter {
             bool dstrike = rf.dstrike == DocTriState.On;
             bool strike = (rf.strike == DocTriState.On) && !dstrike;
             bool under = (rf.underline != "" && rf.underline != "none") || sp.isHyperlink;
+            bool customUnder = under && !rf.underlineColor.IsNone();
             PdfColor linkInk = sp.isHyperlink ? PdfColor.FromRgb(5, 99, 193)
                 : (sp.isMath ? PdfColor.FromRgb(30, 64, 175) : defInk);
             PdfColor ink = PdfCanvas.ColorFromArgb(rf.color, linkInk);
@@ -1592,7 +1593,17 @@ public static partial class DocxPdfExporter {
             }
             double xStart = curX;
             curX = canvas.DrawTextRunJustifiedTabbedEx(curX, runBaseY, slice, szPt,
-                ink, bold, italic, under, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, lineOriginX, 0.0);
+                ink, bold, italic, under && !customUnder, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, lineOriginX, 0.0);
+            if (customUnder && curX > xStart) {
+                double ulw = szPt >= 24.0 ? 1.0 : 0.65;
+                double uy = runBaseY + szPt * 0.14;
+                PdfColor uCol = PdfCanvas.ColorFromArgb(rf.underlineColor, ink);
+                bool uDash = rf.underline == "dashed" || rf.underline == "dotted" || rf.underline == "dash" || rf.underline == "dotDash";
+                canvas.DrawLine(xStart, uy, curX, uy, uCol, ulw, uDash);
+                if (rf.underline == "double") {
+                    canvas.DrawLine(xStart, uy + ulw * 1.8, curX, uy + ulw * 1.8, uCol, ulw, false);
+                }
+            }
             if (rf.border != null && rf.border.IsSet() && !rf.border.IsNone() && curX > xStart) {
                 double bw = rf.border.sz > 0 ? (rf.border.sz / 8.0) : 0.5;
                 if (bw < 0.35) { bw = 0.35; }
