@@ -1539,12 +1539,49 @@ public class PdfCanvas {
     // ---- 序列化与写盘 ----
 
     public byte[] ToBytes() {
+        int ignoredPages = 0;
+        return this.ToBytesRange(0, 0, out ignoredPages);
+    }
+
+    // 按 1-based 闭区间 [fromPage1, toPage1] 序列化指定页码范围（<=0 表示全部页面）。
+    public byte[] ToBytesRange(int fromPage1, int toPage1, out int exportedPages) {
         if (this.pages.Count == 0) {
             PdfPageSize a4 = PdfPageSize.A4();
             this.AddPage(a4.Width, a4.Height);
         }
-        PdfCanvasWriter writer = new PdfCanvasWriter(this.pages, this.images, this.gStates);
-        return writer.Encode(this.title, this.creator, this.dynamicTtfUsages, this.outlines);
+        int total = this.pages.Count;
+        if (fromPage1 <= 0 && toPage1 <= 0) {
+            exportedPages = total;
+            PdfCanvasWriter writerAll = new PdfCanvasWriter(this.pages, this.images, this.gStates);
+            return writerAll.Encode(this.title, this.creator, this.dynamicTtfUsages, this.outlines);
+        }
+        int lo1 = fromPage1 > 0 ? fromPage1 : 1;
+        int hi1 = toPage1 > 0 ? toPage1 : total;
+        if (lo1 < 1) { lo1 = 1; }
+        if (hi1 > total) { hi1 = total; }
+        if (lo1 > hi1) {
+            int tmp = lo1;
+            lo1 = hi1;
+            hi1 = tmp;
+        }
+        int lo = lo1 - 1;
+        int hi = hi1 - 1;
+        List<PdfCanvasPage> kept = new List<PdfCanvasPage>();
+        for (int i = lo; i <= hi; i = i + 1) {
+            kept.Add(this.pages[i]);
+        }
+        List<PdfOutlineItem> keptOutlines = new List<PdfOutlineItem>();
+        if (this.outlines != null) {
+            for (int oi = 0; oi < this.outlines.Count; oi = oi + 1) {
+                PdfOutlineItem item = this.outlines[oi];
+                if (item != null && item.pageIndex >= lo && item.pageIndex <= hi) {
+                    keptOutlines.Add(new PdfOutlineItem(item.title, item.pageIndex - lo, item.topY, item.level));
+                }
+            }
+        }
+        exportedPages = kept.Count;
+        PdfCanvasWriter writer = new PdfCanvasWriter(kept, this.images, this.gStates);
+        return writer.Encode(this.title, this.creator, this.dynamicTtfUsages, keptOutlines);
     }
 
     private static int HexDigitVal(int b) {

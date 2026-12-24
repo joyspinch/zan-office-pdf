@@ -121,14 +121,22 @@ public static class XlsxPdfExporter {
     }
 
     public static byte[] ExportToBytesWithWatermark(Workbook wb, string watermarkText, out PdfExportResult result) {
-        return XlsxPdfExporter.ExportToBytesForSheet(wb, 0 - 1, true, watermarkText, out result);
+        return XlsxPdfExporter.ExportToBytesForSheetRange(wb, 0 - 1, true, watermarkText, 0, 0, out result);
+    }
+
+    public static byte[] ExportToBytesWithWatermarkRange(Workbook wb, string watermarkText, int fromPage1, int toPage1, out PdfExportResult result) {
+        return XlsxPdfExporter.ExportToBytesForSheetRange(wb, 0 - 1, true, watermarkText, fromPage1, toPage1, out result);
     }
 
     public static byte[] ExportToBytesForSheet(Workbook wb, int sheetIndex, bool recalcFormulas, out PdfExportResult result) {
-        return XlsxPdfExporter.ExportToBytesForSheet(wb, sheetIndex, recalcFormulas, "", out result);
+        return XlsxPdfExporter.ExportToBytesForSheetRange(wb, sheetIndex, recalcFormulas, "", 0, 0, out result);
     }
 
     public static byte[] ExportToBytesForSheet(Workbook wb, int sheetIndex, bool recalcFormulas, string watermarkText, out PdfExportResult result) {
+        return XlsxPdfExporter.ExportToBytesForSheetRange(wb, sheetIndex, recalcFormulas, watermarkText, 0, 0, out result);
+    }
+
+    public static byte[] ExportToBytesForSheetRange(Workbook wb, int sheetIndex, bool recalcFormulas, string watermarkText, int fromPage1, int toPage1, out PdfExportResult result) {
         if (wb == null) {
             result = PdfExportResult.Fail("工作簿为空");
             return new byte[0];
@@ -220,8 +228,9 @@ public static class XlsxPdfExporter {
             XlsxPdfExporter.DrawPdfWatermark(canvas, pageW, pageH, mL, mR, mT, watermarkText);
         }
 
-        byte[] data = canvas.ToBytes();
-        result = PdfExportResult.Success(canvas.PageCount());
+        int exportedPages = 0;
+        byte[] data = canvas.ToBytesRange(fromPage1, toPage1, out exportedPages);
+        result = PdfExportResult.Success(exportedPages);
         for (int wi = 0; wi < warnings.Count; wi = wi + 1) {
             result.AddWarning(warnings[wi]);
         }

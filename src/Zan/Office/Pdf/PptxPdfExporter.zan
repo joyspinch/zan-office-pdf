@@ -191,6 +191,10 @@ public static class PptxPdfExporter {
     }
 
     public static byte[] ExportToBytes(Presentation pres, bool includeNotes, out PdfExportResult result) {
+        return PptxPdfExporter.ExportToBytesRange(pres, includeNotes, 0, 0, out result);
+    }
+
+    public static byte[] ExportToBytesRange(Presentation pres, bool includeNotes, int fromPage1, int toPage1, out PdfExportResult result) {
         if (pres == null) {
             result = PdfExportResult.Fail("演示文稿为空");
             return new byte[0];
@@ -231,8 +235,9 @@ public static class PptxPdfExporter {
             }
         }
 
-        byte[] data = canvas.ToBytes();
-        result = PdfExportResult.Success(canvas.PageCount());
+        int exportedPages = 0;
+        byte[] data = canvas.ToBytesRange(fromPage1, toPage1, out exportedPages);
+        result = PdfExportResult.Success(exportedPages);
         return data;
     }
 

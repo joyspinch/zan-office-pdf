@@ -21,6 +21,10 @@ public static partial class DocxPdfExporter {
     }
 
     public static byte[] ExportToBytes(DocDocument doc, out PdfExportResult result) {
+        return DocxPdfExporter.ExportToBytesRange(doc, 0, 0, out result);
+    }
+
+    public static byte[] ExportToBytesRange(DocDocument doc, int fromPage1, int toPage1, out PdfExportResult result) {
         if (doc == null) {
             result = PdfExportResult.Fail("文档为空");
             return new byte[0];
@@ -157,8 +161,9 @@ public static partial class DocxPdfExporter {
         DocxPdfExporter.RenderPageBorders(canvas, doc, flow);
         DocxPdfExporter.RenderWatermarks(canvas, doc, flow);
 
-        byte[] data = canvas.ToBytes();
-        result = PdfExportResult.Success(canvas.PageCount());
+        int exportedPages = 0;
+        byte[] data = canvas.ToBytesRange(fromPage1, toPage1, out exportedPages);
+        result = PdfExportResult.Success(exportedPages);
         return data;
     }
 
