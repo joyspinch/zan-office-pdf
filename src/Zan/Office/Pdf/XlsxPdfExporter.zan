@@ -371,6 +371,13 @@ public static class XlsxPdfExporter {
             }
         }
 
+        double headColW = sh.printHeadings ? 24.0 : 0.0;
+        double headRowH = sh.printHeadings ? 15.0 : 0.0;
+        double gridContentW = contentW - headColW;
+        if (gridContentW < 24.0) { gridContentW = 24.0; }
+        double gridContentH = contentH - headRowH;
+        if (gridContentH < 24.0) { gridContentH = 24.0; }
+
         List<XlsxPdfTile> sheetTiles = new List<XlsxPdfTile>();
         for (int ai = 0; ai < areas.Count; ai = ai + 1) {
             RangeRef ar = areas[ai];
@@ -398,12 +405,12 @@ public static class XlsxPdfExporter {
                 }
             }
             double fontScale = 1.0;
-            if (sh.fitToWidth == 1 && totalColW > contentW && totalColW > 1.0) {
-                double hScale = contentW / totalColW;
+            if (sh.fitToWidth == 1 && totalColW > gridContentW && totalColW > 1.0) {
+                double hScale = gridContentW / totalColW;
                 if (hScale < fontScale) { fontScale = hScale; }
             }
-            if (sh.fitToHeight == 1 && totalRowH > contentH && totalRowH > 1.0) {
-                double vScale = contentH / totalRowH;
+            if (sh.fitToHeight == 1 && totalRowH > gridContentH && totalRowH > 1.0) {
+                double vScale = gridContentH / totalRowH;
                 if (vScale < fontScale) { fontScale = vScale; }
             }
             if (fontScale < 1.0) {
@@ -420,26 +427,26 @@ public static class XlsxPdfExporter {
             bool validRepCol = false;
             if (hasRepCols) {
                 for (int c = repC0; c <= repC1; c = c + 1) { repColW = repColW + colW[c]; }
-                if (repColW > 0.0 && repColW < contentW * 0.65) { validRepCol = true; }
+                if (repColW > 0.0 && repColW < gridContentW * 0.65) { validRepCol = true; }
             }
             double repRowH = 0.0;
             bool validRepRow = false;
             if (hasRepRows) {
                 for (int r = repR0; r <= repR1; r = r + 1) { repRowH = repRowH + rowH[r]; }
-                if (repRowH > 0.0 && repRowH < contentH * 0.65) { validRepRow = true; }
+                if (repRowH > 0.0 && repRowH < gridContentH * 0.65) { validRepRow = true; }
             }
 
             List<int> colStarts = new List<int>();
             List<int> colEnds = new List<int>();
             // 若 fitToWidth 触发 0.25 缩放下限后仍超单页宽，允许按缩放后实际宽度继续水平分页，避免右侧列被钳成 0 宽消失。
-            bool forceSinglePageW = sh.fitToWidth == 1 && (totalColW * fontScale <= contentW + 0.5);
+            bool forceSinglePageW = sh.fitToWidth == 1 && (totalColW * fontScale <= gridContentW + 0.5);
             int cCur = ar.minCol;
             while (cCur <= ar.maxCol) {
                 while (cCur <= ar.maxCol && colW[cCur] <= 0.0) { cCur = cCur + 1; }
                 if (cCur > ar.maxCol) { break; }
                 int cStart = cCur;
                 bool useRepCol = validRepCol && cStart > repC1;
-                double availW = useRepCol ? (contentW - repColW) : contentW;
+                double availW = useRepCol ? (gridContentW - repColW) : gridContentW;
                 double acc = 0.0;
                 int cEnd = cCur;
                 while (cCur <= ar.maxCol) {
@@ -455,14 +462,14 @@ public static class XlsxPdfExporter {
 
             List<int> rowStarts = new List<int>();
             List<int> rowEnds = new List<int>();
-            bool forceSinglePageH = sh.fitToHeight == 1 && (totalRowH * fontScale <= contentH + 0.5);
+            bool forceSinglePageH = sh.fitToHeight == 1 && (totalRowH * fontScale <= gridContentH + 0.5);
             int rCur = ar.minRow;
             while (rCur <= ar.maxRow) {
                 while (rCur <= ar.maxRow && rowH[rCur] <= 0.0) { rCur = rCur + 1; }
                 if (rCur > ar.maxRow) { break; }
                 int rStart = rCur;
                 bool useRepRow = validRepRow && rStart > repR1;
-                double availH = useRepRow ? (contentH - repRowH) : contentH;
+                double availH = useRepRow ? (gridContentH - repRowH) : gridContentH;
                 double acc = 0.0;
                 int rEnd = rCur;
                 while (rCur <= ar.maxRow) {
@@ -579,25 +586,93 @@ public static class XlsxPdfExporter {
         for (int ri = 0; ri < repRCount; ri = ri + 1) { tileRows[ri] = repR0 + ri; }
         for (int ri = 0; ri < nBodyRows; ri = ri + 1) { tileRows[repRCount + ri] = r0 + ri; }
 
+        double headColW = sh.printHeadings ? 24.0 : 0.0;
+        double headRowH = sh.printHeadings ? 15.0 : 0.0;
+        double gridContentW = contentW - headColW;
+        if (gridContentW < 24.0) { gridContentW = 24.0; }
+        double gridContentH = contentH - headRowH;
+        if (gridContentH < 24.0) { gridContentH = 24.0; }
+
+        double bodyW = 0.0;
+        for (int ci = 0; ci < nCols; ci = ci + 1) { bodyW = bodyW + colW[tileCols[ci]]; }
+        if (bodyW > gridContentW) { bodyW = gridContentW; }
+        double bodyH = 0.0;
+        for (int ri = 0; ri < nRows; ri = ri + 1) { bodyH = bodyH + rowH[tileRows[ri]]; }
+        if (bodyH > gridContentH) { bodyH = gridContentH; }
+        double tableW = headColW + bodyW;
+        double tableH = headRowH + bodyH;
+        double originX = (sh.centerHorizontally && tableW < contentW)
+            ? (gridX + (contentW - tableW) * 0.5) : gridX;
+        double originY = (sh.centerVertically && tableH < contentH)
+            ? (gridY + (contentH - tableH) * 0.5) : gridY;
+
         double[] colX = new double[nCols + 1];
-        colX[0] = gridX;
+        colX[0] = originX + headColW;
         for (int ci = 0; ci < nCols; ci = ci + 1) {
             double w = colW[tileCols[ci]];
             double cur = colX[ci] + w;
-            if (cur - gridX > contentW) { cur = gridX + contentW; }
+            if (cur - colX[0] > gridContentW) { cur = colX[0] + gridContentW; }
             colX[ci + 1] = cur;
         }
         double[] rowY = new double[nRows + 1];
-        rowY[0] = gridY;
+        rowY[0] = originY + headRowH;
         for (int ri = 0; ri < nRows; ri = ri + 1) {
             double h = rowH[tileRows[ri]];
             double cur = rowY[ri] + h;
-            if (cur - gridY > contentH) { cur = gridY + contentH; }
+            if (cur - rowY[0] > gridContentH) { cur = rowY[0] + gridContentH; }
             rowY[ri + 1] = cur;
         }
 
         PdfColor gridColor = PdfColor.FromRgb(216, 222, 228);
         PdfColor defaultInk = PdfColor.FromRgb(30, 30, 30);
+
+        // 0.5 打印行号列标（ECMA-376 printOptions headings="1"）。
+        if (sh.printHeadings) {
+            PdfColor hFill = PdfColor.FromRgb(243, 244, 246);
+            PdfColor hBorder = PdfColor.FromRgb(209, 213, 219);
+            PdfColor hInk = PdfColor.FromRgb(75, 85, 99);
+            double hFont = 8.0;
+            PdfFontMetrics hfm = new PdfFontMetrics(hFont, false, false, "", "");
+            double hBaseOff = (headRowH - (hfm.Ascent() + hfm.Descent())) * 0.5 + hfm.Ascent();
+
+            canvas.FillRect(originX, originY, headColW, headRowH, hFill);
+            canvas.DrawLine(originX, originY, originX + headColW, originY, hBorder, 0.4, false);
+            canvas.DrawLine(originX, originY + headRowH, originX + headColW, originY + headRowH, hBorder, 0.4, false);
+            canvas.DrawLine(originX, originY, originX, originY + headRowH, hBorder, 0.4, false);
+            canvas.DrawLine(originX + headColW, originY, originX + headColW, originY + headRowH, hBorder, 0.4, false);
+
+            for (int ci = 0; ci < nCols; ci = ci + 1) {
+                double cx = colX[ci];
+                double cw = colX[ci + 1] - cx;
+                if (cw <= 0.0) { continue; }
+                canvas.FillRect(cx, originY, cw, headRowH, hFill);
+                canvas.DrawLine(cx, originY, cx + cw, originY, hBorder, 0.4, false);
+                canvas.DrawLine(cx, originY + headRowH, cx + cw, originY + headRowH, hBorder, 0.4, false);
+                canvas.DrawLine(cx, originY, cx, originY + headRowH, hBorder, 0.4, false);
+                canvas.DrawLine(cx + cw, originY, cx + cw, originY + headRowH, hBorder, 0.4, false);
+                string colName = A1.ColumnName(tileCols[ci]);
+                double tw = hfm.Measure(colName);
+                canvas.PushClip(cx + 0.5, originY + 0.5, cw - 1.0, headRowH - 1.0);
+                canvas.DrawTextRun(cx + (cw - tw) * 0.5, originY + hBaseOff, colName, hFont, hInk, false, false, false, false);
+                canvas.PopClip();
+            }
+            for (int ri = 0; ri < nRows; ri = ri + 1) {
+                double cy = rowY[ri];
+                double ch = rowY[ri + 1] - cy;
+                if (ch <= 0.0) { continue; }
+                canvas.FillRect(originX, cy, headColW, ch, hFill);
+                canvas.DrawLine(originX, cy, originX + headColW, cy, hBorder, 0.4, false);
+                canvas.DrawLine(originX, cy + ch, originX + headColW, cy + ch, hBorder, 0.4, false);
+                canvas.DrawLine(originX, cy, originX, cy + ch, hBorder, 0.4, false);
+                canvas.DrawLine(originX + headColW, cy, originX + headColW, cy + ch, hBorder, 0.4, false);
+                string rowName = (tileRows[ri] + 1).ToString();
+                double tw = hfm.Measure(rowName);
+                double rBaseOff = (ch - (hfm.Ascent() + hfm.Descent())) * 0.5 + hfm.Ascent();
+                canvas.PushClip(originX + 0.5, cy + 0.5, headColW - 1.0, ch - 1.0);
+                canvas.DrawTextRun(originX + (headColW - tw) * 0.5, cy + rBaseOff, rowName, hFont, hInk, false, false, false, false);
+                canvas.PopClip();
+            }
+        }
 
         // 1. 单元格填充底色（合并区按整体交叉矩形一次填充，消除接缝）。
         for (int ri = 0; ri < nRows; ri = ri + 1) {
