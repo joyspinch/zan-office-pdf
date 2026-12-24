@@ -1525,8 +1525,9 @@ public static partial class DocxPdfExporter {
                     DocRunFormat drf = dsp.fmt;
                     double dSz = drf.szHalf > 0 ? (drf.szHalf / 2.0) : domPt;
                     bool dBold = drf.bold == DocTriState.On;
-                    double rw = PdfFontMetrics.MeasureStringEx(rawSl, dSz, dBold, drf.fontName, drf.eastAsia);
-                    double ew = PdfFontMetrics.MeasureStringEx(evalSl, dSz, dBold, drf.fontName, drf.eastAsia);
+                    string dEffFont = (drf.fontName != null && drf.fontName.Length > 0) ? drf.fontName : (drf.csFont != null ? drf.csFont : "");
+                    double rw = PdfFontMetrics.MeasureStringEx(rawSl, dSz, dBold, dEffFont, drf.eastAsia);
+                    double ew = PdfFontMetrics.MeasureStringEx(evalSl, dSz, dBold, dEffFont, drf.eastAsia);
                     widthDelta = widthDelta + (ew - rw);
                 }
             }
@@ -1574,16 +1575,17 @@ public static partial class DocxPdfExporter {
                 : (sp.isMath ? PdfColor.FromRgb(30, 64, 175) : defInk);
             PdfColor ink = PdfCanvas.ColorFromArgb(rf.color, linkInk);
 
+            string effFont = (rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : (rf.csFont != null ? rf.csFont : "");
             if (sp.isMath) {
-                double mw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, rf.fontName, rf.eastAsia);
+                double mw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, effFont, rf.eastAsia);
                 canvas.FillRect(curX - 1.0, runBaseY - szPt * 0.85, mw + 2.0, szPt * 1.05,
                     PdfColor.FromRgb(240, 244, 255));
             } else if (rf.highlight != "" && rf.highlight != "none") {
-                double hw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, rf.fontName, rf.eastAsia);
+                double hw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, effFont, rf.eastAsia);
                 PdfColor hc = DocxPdfExporter.HighlightColor(rf.highlight);
                 canvas.FillRect(curX, runBaseY - szPt * 0.85, hw, szPt * 1.05, hc);
             } else if (!rf.shading.IsNone()) {
-                double sw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, rf.fontName, rf.eastAsia);
+                double sw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, effFont, rf.eastAsia);
                 PdfColor sc = PdfCanvas.ColorFromArgb(rf.shading, PdfColor.FromRgb(245, 245, 245));
                 canvas.FillRect(curX, runBaseY - szPt * 0.85, sw, szPt * 1.05, sc);
             }
@@ -1593,7 +1595,7 @@ public static partial class DocxPdfExporter {
             }
             double xStart = curX;
             curX = canvas.DrawTextRunJustifiedTabbedEx(curX, runBaseY, slice, szPt,
-                ink, bold, italic, under && !customUnder, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, lineOriginX, 0.0);
+                ink, bold, italic, under && !customUnder, strike, ln.spaceExtra, effCharExtra, effFont, rf.eastAsia, lineOriginX, 0.0);
             if (customUnder && curX > xStart) {
                 double ulw = szPt >= 24.0 ? 1.0 : 0.65;
                 double uy = runBaseY + szPt * 0.14;
@@ -1794,7 +1796,7 @@ public static partial class DocxPdfExporter {
                 if (sp.byteEnd > sp.byteStart && sp.fmt != null) {
                     domSet = true;
                     domBold = sp.fmt.bold == DocTriState.On;
-                    domLat = sp.fmt.fontName != null ? sp.fmt.fontName : "";
+                    domLat = (sp.fmt.fontName != null && sp.fmt.fontName.Length > 0) ? sp.fmt.fontName : (sp.fmt.csFont != null ? sp.fmt.csFont : "");
                     domEa = sp.fmt.eastAsia != null ? sp.fmt.eastAsia : "";
                     break;
                 }
@@ -1804,7 +1806,7 @@ public static partial class DocxPdfExporter {
             DocRunFormat baseRun = DocStyles.EffectiveRun(doc.styles, paraStyleId, null);
             if (baseRun != null) {
                 domBold = baseRun.bold == DocTriState.On;
-                domLat = baseRun.fontName != null ? baseRun.fontName : "";
+                domLat = (baseRun.fontName != null && baseRun.fontName.Length > 0) ? baseRun.fontName : (baseRun.csFont != null ? baseRun.csFont : "");
                 domEa = baseRun.eastAsia != null ? baseRun.eastAsia : "";
             }
         }
@@ -1824,7 +1826,7 @@ public static partial class DocxPdfExporter {
                 if (sp.byteEnd > sp.byteStart && sp.fmt != null) {
                     domSet = true;
                     domBold = sp.fmt.bold == DocTriState.On;
-                    domLat = sp.fmt.fontName != null ? sp.fmt.fontName : "";
+                    domLat = (sp.fmt.fontName != null && sp.fmt.fontName.Length > 0) ? sp.fmt.fontName : (sp.fmt.csFont != null ? sp.fmt.csFont : "");
                     domEa = sp.fmt.eastAsia != null ? sp.fmt.eastAsia : "";
                     break;
                 }
@@ -1836,7 +1838,7 @@ public static partial class DocxPdfExporter {
             DocRunFormat baseRun = DocStyles.EffectiveRun(doc.styles, paraStyleId, mark);
             if (baseRun != null) {
                 domBold = baseRun.bold == DocTriState.On;
-                domLat = baseRun.fontName != null ? baseRun.fontName : "";
+                domLat = (baseRun.fontName != null && baseRun.fontName.Length > 0) ? baseRun.fontName : (baseRun.csFont != null ? baseRun.csFont : "");
                 domEa = baseRun.eastAsia != null ? baseRun.eastAsia : "";
             }
         }

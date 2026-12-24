@@ -532,7 +532,7 @@ public static class PptxPdfExporter {
         for (int pi = 0; pi < vLayouts.Count; pi = pi + 1) {
             PptPdfParaLayout pl = vLayouts[pi];
             PptParagraph p = tb.paras[pi];
-            if (pi > 0) {
+            if (pi > 0 || tb.spcFirstLastPara) {
                 colPos = colPos + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
             }
             PdfColor lineInk = shapeInk;
@@ -650,7 +650,7 @@ public static class PptxPdfExporter {
             for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
                 PptPdfParaLayout pl = layouts[pi];
                 PptParagraph p = tb.paras[pi];
-                double bef = pi > 0 ? PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv) : 0.0;
+                double bef = (pi > 0 || tb.spcFirstLastPara) ? PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv) : 0.0;
                 int lnCnt = pl.lines.Count > 0 ? pl.lines.Count : 1;
                 for (int li = 0; li < lnCnt; li = li + 1) {
                     double pre = li == 0 ? bef : 0.0;
@@ -658,7 +658,7 @@ public static class PptxPdfExporter {
                         if (simY > simMax) { simMax = simY; }
                         simCol = simCol + 1;
                         simY = 0.0;
-                    } else if (simY > 0.5) {
+                    } else if (simY > 0.5 || (pi == 0 && li == 0 && tb.spcFirstLastPara)) {
                         simY = simY + pre;
                     }
                     simY = simY + pl.lineAdv;
@@ -687,7 +687,7 @@ public static class PptxPdfExporter {
             for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
                 PptPdfParaLayout pl = layouts[pi];
                 PptParagraph p = tb.paras[pi];
-                if (pi > 0) {
+                if (pi > 0 || tb.spcFirstLastPara) {
                     curY = curY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
                 }
                 PdfColor lineInk = shapeInk;
@@ -718,11 +718,26 @@ public static class PptxPdfExporter {
                 curY = curY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
             }
         } else if (colCnt <= 1) {
+            double hCtrOff = 0.0;
+            if (tb.anchorCtr) {
+                double maxLineW = 0.0;
+                for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
+                    PptPdfParaLayout pl0 = layouts[pi];
+                    for (int li = 0; li < pl0.lines.Count; li = li + 1) {
+                        LayoutLine ln0 = pl0.lines[li];
+                        double lw = ln0.startX + ln0.width;
+                        if (lw > maxLineW) { maxLineW = lw; }
+                    }
+                }
+                if (maxLineW > 0.0 && maxLineW < boxW) {
+                    hCtrOff = (boxW - maxLineW) * 0.5;
+                }
+            }
             double curY = y + padY + vOff;
             for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
                 PptPdfParaLayout pl = layouts[pi];
                 PptParagraph p = tb.paras[pi];
-                if (pi > 0) {
+                if (pi > 0 || tb.spcFirstLastPara) {
                     curY = curY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
                 }
                 double asc = pl.fontPt * 0.85;
@@ -730,14 +745,14 @@ public static class PptxPdfExporter {
                     if (pl.bulletPrefix != "") {
                         double bPt = pl.bulletFontPt > 0.0 ? pl.bulletFontPt : pl.fontPt;
                         PdfColor bCol = !pl.bulletColor.IsNone() ? PdfCanvas.ColorFromArgb(pl.bulletColor, shapeInk) : shapeInk;
-                        canvas.DrawTextRunJustified(x + padX + pl.bulletX, curY + asc,
+                        canvas.DrawTextRunJustified(x + padX + hCtrOff + pl.bulletX, curY + asc,
                             pl.bulletPrefix, bPt, bCol, false, false, false, false, 0.0);
                     }
                     curY = curY + pl.lineAdv;
                 } else {
                     for (int li = 0; li < pl.lines.Count; li = li + 1) {
                         LayoutLine ln = pl.lines[li];
-                        PptxPdfExporter.DrawParaLine(canvas, x + padX, curY + asc,
+                        PptxPdfExporter.DrawParaLine(canvas, x + padX + hCtrOff, curY + asc,
                             ln, pl, shapeInk, li == 0);
                         curY = curY + pl.lineAdv;
                     }
@@ -750,13 +765,13 @@ public static class PptxPdfExporter {
             for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
                 PptPdfParaLayout pl = layouts[pi];
                 PptParagraph p = tb.paras[pi];
-                double bef = pi > 0 ? PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv) : 0.0;
+                double bef = (pi > 0 || tb.spcFirstLastPara) ? PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv) : 0.0;
                 double asc = pl.fontPt * 0.85;
                 if (pl.lines.Count == 0) {
                     if (colIdx + 1 < colCnt && colY > 0.5 && colY + bef + pl.lineAdv > boxH + 0.5) {
                         colIdx = colIdx + 1;
                         colY = 0.0;
-                    } else if (colY > 0.5) {
+                    } else if (colY > 0.5 || (pi == 0 && tb.spcFirstLastPara)) {
                         colY = colY + bef;
                     }
                     if (pl.bulletPrefix != "") {
@@ -772,7 +787,7 @@ public static class PptxPdfExporter {
                         if (colIdx + 1 < colCnt && colY > 0.5 && colY + pre + pl.lineAdv > boxH + 0.5) {
                             colIdx = colIdx + 1;
                             colY = 0.0;
-                        } else if (colY > 0.5) {
+                        } else if (colY > 0.5 || (pi == 0 && li == 0 && tb.spcFirstLastPara)) {
                             colY = colY + pre;
                         }
                         LayoutLine ln = pl.lines[li];
@@ -1511,7 +1526,7 @@ public static class PptxPdfExporter {
             outList.Add(pl);
             int lc = pl.lines.Count > 0 ? pl.lines.Count : 1;
             totalH = totalH + lc * pl.lineAdv;
-            if (pi > 0) {
+            if (pi > 0 || tb.spcFirstLastPara) {
                 totalH = totalH + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
             }
             totalH = totalH + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
