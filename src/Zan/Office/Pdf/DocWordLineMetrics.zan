@@ -1,0 +1,76 @@
+using System;
+using Zan.Docx;
+
+namespace Zan.Office.Pdf;
+
+// Word 段落与表格单元格统一行框度量（纯 pt 口径）。
+// 独立导出器（DocxPdfExporter）与桌面排版器（DocLineMetrics / DocInlinePdf / DocTablePdf）共用此规则。
+public class DocWordLineMetrics {
+    public double ascent;
+    public double descent;
+
+    public void Include(DocRunFormat fmt, string text, double fallbackPt) {
+        if (fmt == null || text == null || text.Length == 0) { return; }
+        double size = fmt.szHalf > 0 ? (double)fmt.szHalf / 2.0 : fallbackPt;
+        double a = 0.0;
+        double d = 0.0;
+        PdfFontMetrics.ResolveWordVerticalMetrics(fmt.fontName, fmt.eastAsia,
+            fmt.bold == DocTriState.On, fmt.italic == DocTriState.On, size, text, out a, out d);
+        if (a > this.ascent) { this.ascent = a; }
+        if (d > this.descent) { this.descent = d; }
+    }
+
+    public double Advance(DocParaFormat pf, double fallbackAdv) {
+        if (pf != null && pf.line > 0 && pf.lineRule == "exact") {
+            return (double)pf.line / 20.0;
+        }
+        double natural = this.ascent + this.descent;
+        if (natural <= 0.0) {
+            if (pf != null && pf.line > 0 && pf.lineRule == "atLeast") {
+                double minimum = (double)pf.line / 20.0;
+                return minimum > fallbackAdv ? minimum : fallbackAdv;
+            }
+            return fallbackAdv;
+        }
+        if (pf != null && pf.line > 0 && pf.lineRule == "atLeast") {
+            double minimum = (double)pf.line / 20.0;
+            return minimum > natural ? minimum : natural;
+        }
+        return natural * DocParagraphSpacing.LineMultiplier(pf);
+    }
+
+    public double Baseline(DocParaFormat pf, double fallback) {
+        if (pf != null && pf.line > 0 && pf.lineRule == "exact") {
+            return (double)pf.line / 20.0 * 0.8;
+        }
+        if (this.ascent <= 0.0) { return fallback; }
+        if (pf != null && pf.line > 0 && pf.lineRule == "atLeast") {
+            return this.Advance(pf, fallback) - this.descent;
+        }
+        return this.ascent;
+    }
+
+    public double LineBoxHeight(DocParaFormat pf, double fallbackAsc, double fallbackDesc) {
+        if (pf != null && pf.line > 0 && pf.lineRule == "exact") {
+            return (double)pf.line / 20.0;
+        }
+        if (this.ascent <= 0.0) { return fallbackAsc + fallbackDesc; }
+        return this.Baseline(pf, fallbackAsc) + this.descent;
+    }
+
+    internal static DocWordLineMetrics FromSegment(DocPdfParaSegment seg, double fallbackPt) {
+        DocWordLineMetrics m = new DocWordLineMetrics();
+        if (seg == null || seg.spans == null || seg.text == null) { return m; }
+        for (int i = 0; i < seg.spans.Count; i = i + 1) {
+            DocPdfRunSpan span = seg.spans[i];
+            int s = span.byteStart;
+            int e = span.byteEnd;
+            if (s < 0) { s = 0; }
+            if (e > seg.text.Length) { e = seg.text.Length; }
+            if (e > s) {
+                m.Include(span.fmt, seg.text.Substring(s, e - s), fallbackPt);
+            }
+        }
+        return m;
+    }
+}

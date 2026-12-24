@@ -254,6 +254,7 @@ class DocPdfCellLayout {
     public List<DocPdfParaSegment> paraSegs;
     public List<double> paraFontPts;
     public List<double> paraLineAdvs;
+    public List<double> paraBaselines;
     public List<double> paraOffsets;
     public List<DocPdfCellImage> cellImages;
     // 指向 RenderTable 作用域 nestedArena 的索引，打破 DocPdfCellLayout <-> DocPdfCellNestedTable ARC 强引用环。
@@ -280,6 +281,7 @@ class DocPdfCellLayout {
         this.paraSegs = new List<DocPdfParaSegment>();
         this.paraFontPts = new List<double>();
         this.paraLineAdvs = new List<double>();
+        this.paraBaselines = new List<double>();
         this.paraOffsets = new List<double>();
         this.cellImages = new List<DocPdfCellImage>();
         this.nestedTableIds = new List<int>();
@@ -306,6 +308,7 @@ class DocPdfCellLayout {
         c.paraSegs = this.paraSegs;
         c.paraFontPts = this.paraFontPts;
         c.paraLineAdvs = this.paraLineAdvs;
+        c.paraBaselines = this.paraBaselines;
         c.paraOffsets = this.paraOffsets;
         c.cellImages = this.cellImages;
         c.nestedTableIds = this.nestedTableIds;

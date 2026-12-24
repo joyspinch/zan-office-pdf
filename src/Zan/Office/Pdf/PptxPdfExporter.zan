@@ -1562,6 +1562,7 @@ public static class PptxPdfExporter {
         List<PptPdfRunSpan> spans = new List<PptPdfRunSpan>();
         double maxPt = 0.0;
         bool domBold = false;
+        bool domItalic = false;
         string domLat = "";
         string domEa = "";
         bool domSet = false;
@@ -1576,6 +1577,7 @@ public static class PptxPdfExporter {
             if (!domSet && !r.isBr && r.text != null && r.text != "") {
                 domSet = true;
                 domBold = r.runFormat.bold == PptTriState.On;
+                domItalic = r.runFormat.italic == PptTriState.On;
                 domLat = (r.runFormat.fontName != null && r.runFormat.fontName.Length > 0) ? r.runFormat.fontName : ((r.runFormat.csFont != null && r.runFormat.csFont.Length > 0) ? r.runFormat.csFont : (r.runFormat.symFont != null ? r.runFormat.symFont : ""));
                 domEa = r.runFormat.eastAsia != null ? r.runFormat.eastAsia : "";
             }
@@ -1613,7 +1615,7 @@ public static class PptxPdfExporter {
             if (st.lineSpacing < 0.8) { st.lineSpacing = 0.8; }
         }
 
-        PdfFontMetrics fm = new PdfFontMetrics(domPt, domBold, domLat, domEa);
+        PdfFontMetrics fm = new PdfFontMetrics(domPt, domBold, domItalic, domLat, domEa);
         double marLPt = p.paraFormat.marL > 0 ? Units.PointsFromEmu(p.paraFormat.marL) : 0.0;
         double marRPt = p.paraFormat.marR > 0 ? Units.PointsFromEmu(p.paraFormat.marR) : 0.0;
         if (marRPt > 0.0) { st.rightIndent = marRPt; }
@@ -1631,7 +1633,7 @@ public static class PptxPdfExporter {
         string bp = bulletPrefix == null ? "" : bulletPrefix;
         if (bp != "") {
             PdfFontMetrics bfm = (Math.Abs(bulletPt - domPt) > 0.05 || bFont.Length > 0)
-                ? new PdfFontMetrics(bulletPt, domBold, bFont.Length > 0 ? bFont : domLat, domEa)
+                ? new PdfFontMetrics(bulletPt, domBold, domItalic, bFont.Length > 0 ? bFont : domLat, domEa)
                 : fm;
             string bWithSp = bp + " ";
             int bi = 0;
@@ -1701,7 +1703,10 @@ public static class PptxPdfExporter {
                 PptRunFormat rf = spans[si].fmt;
                 double spt = (rf != null && rf.sz > 0 ? (rf.sz / 100.0) : defaultPt) * fontScale;
                 bool sb2 = rf != null && rf.bold == PptTriState.On;
-                if (Math.Abs(spt - domPt) > 0.05 || sb2 != domBold) { hasDiff = true; break; }
+                bool si2 = rf != null && rf.italic == PptTriState.On;
+                string fn = (rf != null && rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : ((rf != null && rf.csFont != null && rf.csFont.Length > 0) ? rf.csFont : ((rf != null && rf.symFont != null) ? rf.symFont : ""));
+                string ea = (rf != null && rf.eastAsia != null) ? rf.eastAsia : "";
+                if (Math.Abs(spt - domPt) > 0.05 || sb2 != domBold || si2 != domItalic || fn != domLat || ea != domEa) { hasDiff = true; break; }
             }
             if (hasDiff) {
                 mspans = new List<TextMetricSpan>();
@@ -1710,9 +1715,10 @@ public static class PptxPdfExporter {
                     PptRunFormat rf = rs.fmt;
                     double spt = (rf != null && rf.sz > 0 ? (rf.sz / 100.0) : defaultPt) * fontScale;
                     bool sb2 = rf != null && rf.bold == PptTriState.On;
+                    bool si2 = rf != null && rf.italic == PptTriState.On;
                     string fn = (rf != null && rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : ((rf != null && rf.csFont != null && rf.csFont.Length > 0) ? rf.csFont : ((rf != null && rf.symFont != null) ? rf.symFont : ""));
                     string ea = (rf != null && rf.eastAsia != null) ? rf.eastAsia : "";
-                    mspans.Add(new TextMetricSpan(rs.byteStart, rs.byteEnd, new PdfFontMetrics(spt, sb2, fn, ea)));
+                    mspans.Add(new TextMetricSpan(rs.byteStart, rs.byteEnd, new PdfFontMetrics(spt, sb2, si2, fn, ea)));
                 }
             }
         }
@@ -1787,7 +1793,7 @@ public static class PptxPdfExporter {
             string effFont = (rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : ((rf.csFont != null && rf.csFont.Length > 0) ? rf.csFont : (rf.symFont != null ? rf.symFont : ""));
             Argb hl = rf.EffectiveHighlight();
             if (!hl.IsNone()) {
-                double hw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, effFont, rf.eastAsia);
+                double hw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, italic, effFont, rf.eastAsia);
                 canvas.FillRect(curX, runBaseY - szPt * 0.85, hw, szPt * 1.05,
                     PdfCanvas.ColorFromArgb(hl, PdfColor.FromRgb(255, 255, 120)));
             }

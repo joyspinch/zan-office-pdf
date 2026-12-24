@@ -61,12 +61,20 @@ public static class XlsxPdfExporter {
     public const double HeaderGap = 16.0;
 
     public static PdfExportResult Export(Workbook wb, string outPath) {
-        return XlsxPdfExporter.ExportSheet(wb, outPath, 0 - 1, true);
+        return XlsxPdfExporter.ExportSheetWithWatermark(wb, outPath, 0 - 1, true, "");
+    }
+
+    public static PdfExportResult ExportWithWatermark(Workbook wb, string outPath, string watermarkText) {
+        return XlsxPdfExporter.ExportSheetWithWatermark(wb, outPath, 0 - 1, true, watermarkText);
     }
 
     public static PdfExportResult ExportSheet(Workbook wb, string outPath, int sheetIndex, bool recalcFormulas) {
+        return XlsxPdfExporter.ExportSheetWithWatermark(wb, outPath, sheetIndex, recalcFormulas, "");
+    }
+
+    public static PdfExportResult ExportSheetWithWatermark(Workbook wb, string outPath, int sheetIndex, bool recalcFormulas, string watermarkText) {
         PdfExportResult res;
-        byte[] bytes = XlsxPdfExporter.ExportToBytesForSheet(wb, sheetIndex, recalcFormulas, out res);
+        byte[] bytes = XlsxPdfExporter.ExportToBytesForSheet(wb, sheetIndex, recalcFormulas, watermarkText, out res);
         if (!res.ok) { return res; }
         string errOut = "";
         if (!PdfCanvas.WriteBytesAtomic(outPath, bytes, out errOut)) {
@@ -108,10 +116,18 @@ public static class XlsxPdfExporter {
     }
 
     public static byte[] ExportToBytes(Workbook wb, out PdfExportResult result) {
-        return XlsxPdfExporter.ExportToBytesForSheet(wb, 0 - 1, true, out result);
+        return XlsxPdfExporter.ExportToBytesForSheet(wb, 0 - 1, true, "", out result);
+    }
+
+    public static byte[] ExportToBytesWithWatermark(Workbook wb, string watermarkText, out PdfExportResult result) {
+        return XlsxPdfExporter.ExportToBytesForSheet(wb, 0 - 1, true, watermarkText, out result);
     }
 
     public static byte[] ExportToBytesForSheet(Workbook wb, int sheetIndex, bool recalcFormulas, out PdfExportResult result) {
+        return XlsxPdfExporter.ExportToBytesForSheet(wb, sheetIndex, recalcFormulas, "", out result);
+    }
+
+    public static byte[] ExportToBytesForSheet(Workbook wb, int sheetIndex, bool recalcFormulas, string watermarkText, out PdfExportResult result) {
         if (wb == null) {
             result = PdfExportResult.Fail("工作簿为空");
             return new byte[0];
@@ -181,7 +197,7 @@ public static class XlsxPdfExporter {
             double contentW = pageW - mL - mR;
             double contentH = pageH - mT - mB - XlsxPdfExporter.HeaderGap;
             XlsxPdfExporter.RenderSheet(canvas, wb, sh, spec, maxR, maxC,
-                pageW, pageH, mL, mR, mT, contentW, contentH, defFont, fmtCache, warnings);
+                pageW, pageH, mL, mR, mT, contentW, contentH, defFont, fmtCache, warnings, watermarkText);
         }
 
         if (renderedSheets == 0) {
@@ -198,6 +214,7 @@ public static class XlsxPdfExporter {
             string title = sh0 != null ? sh0.name : "Sheet1";
             canvas.DrawTextRun(mL, mT + 12.0,
                 title + "（空工作表）", 11.0, PdfColor.Gray(0.4), false, false, false, false);
+            XlsxPdfExporter.DrawPdfWatermark(canvas, pageW, pageH, mL, mR, mT, watermarkText);
         }
 
         byte[] data = canvas.ToBytes();
@@ -218,7 +235,7 @@ public static class XlsxPdfExporter {
     static void RenderSheet(PdfCanvas canvas, Workbook wb, Sheet sh, SheetPrintSpec spec,
         int usedMaxR, int usedMaxC, double pageW, double pageH,
         double marginL, double marginR, double marginT,
-        double contentW, double contentH, double defFont, FormatCodeCache fmtCache, List<string> warnings) {
+        double contentW, double contentH, double defFont, FormatCodeCache fmtCache, List<string> warnings, string watermarkText) {
         List<RangeRef> areas = new List<RangeRef>();
         if (spec != null && spec.areas.Count > 0) {
             for (int ai = 0; ai < spec.areas.Count; ai = ai + 1) {
@@ -326,7 +343,9 @@ public static class XlsxPdfExporter {
                         if (innerW < 6.0) { innerW = 6.0; }
                         double fPt = (st != null && st.fontSize > 0.0) ? st.fontSize : defFont;
                         bool bld = st != null && st.bold;
-                        PdfFontMetrics fm = new PdfFontMetrics(fPt, bld);
+                        bool ita = st != null && st.italic;
+                        string fName = (st != null && st.fontName != null) ? st.fontName : "";
+                        PdfFontMetrics fm = new PdfFontMetrics(fPt, bld, ita, fName, fName);
                         ParagraphStyle ps = new ParagraphStyle();
                         ps.lineSpacing = 1.1;
                         List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(disp, fm, ps, innerW);
@@ -467,6 +486,7 @@ public static class XlsxPdfExporter {
             canvas.AddBookmark(sh.name, canvas.PageCount() - 1, 0.0, 0);
             canvas.DrawTextRun(marginL, marginT + 12.0,
                 sh.name + "（全部行列已隐藏）", 10.0, PdfColor.Gray(0.4), false, false, false, false);
+            XlsxPdfExporter.DrawPdfWatermark(canvas, pageW, pageH, marginL, marginR, marginT, watermarkText);
             return;
         }
 
@@ -476,7 +496,7 @@ public static class XlsxPdfExporter {
             XlsxPdfExporter.RenderTile(canvas, wb, sh, t.colW, t.rowH,
                 t.r0, t.r1, t.repR0, t.repRCount, t.c0, t.c1, t.repC0, t.repCCount,
                 pageW, pageH, marginL, marginR, marginT, contentW, contentH,
-                defFont, t.fontScale, ti + 1, totalSheetPages, fmtCache, mergeMap, largeMerges);
+                defFont, t.fontScale, ti + 1, totalSheetPages, fmtCache, mergeMap, largeMerges, watermarkText);
         }
     }
 
@@ -497,7 +517,7 @@ public static class XlsxPdfExporter {
         double pageW, double pageH, double marginL, double marginR, double marginT,
         double contentW, double contentH,
         double defFont, double fontScale, int seq, int totalPages, FormatCodeCache fmtCache,
-        Dictionary<long, XlsxMergedSpan> mergeMap, List<XlsxMergedSpan> largeMerges) {
+        Dictionary<long, XlsxMergedSpan> mergeMap, List<XlsxMergedSpan> largeMerges, string watermarkText) {
         canvas.AddPage(pageW, pageH);
         if (seq == 1) {
             canvas.AddBookmark(sh.name, canvas.PageCount() - 1, 0.0, 0);
@@ -839,6 +859,27 @@ public static class XlsxPdfExporter {
                 }
             }
         }
+
+        XlsxPdfExporter.DrawPdfWatermark(canvas, pageW, pageH, marginL, marginR, marginT, watermarkText);
+    }
+
+    static void DrawPdfWatermark(PdfCanvas canvas, double pageW, double pageH,
+        double marginL, double marginR, double marginT, string watermarkText) {
+        if (watermarkText == null || watermarkText == "") { return; }
+        double wmFont = 9.0;
+        double padX = 8.0;
+        double padY = 3.0;
+        double tw = PdfFontMetrics.MeasureString(watermarkText, wmFont, true);
+        double bw = tw + padX * 2.0;
+        double bh = wmFont + padY * 2.0;
+        double bx = pageW - marginR - bw;
+        if (bx < marginL) { bx = marginL; }
+        double by = pageH - 10.0 - bh;
+        if (by < marginT) { by = marginT; }
+        canvas.FillRoundRect(bx, by, bw, bh, 3.0, PdfColor.FromRgb(254, 242, 242));
+        canvas.StrokeRoundRect(bx, by, bw, bh, 3.0, PdfColor.FromRgb(254, 202, 202), 0.75);
+        canvas.DrawTextRun(bx + padX, by + padY + wmFont * 0.82, watermarkText, wmFont,
+            PdfColor.FromRgb(220, 38, 38), true, false, false, false);
     }
 
     static string FormatChartTick(double v) {
@@ -1287,7 +1328,7 @@ public static class XlsxPdfExporter {
 
         string cellFont = (st != null && st.fontName != null) ? st.fontName : "";
         canvas.PushClip(x + 0.5, y + 0.5, w - 1.0, h - 1.0);
-        PdfFontMetrics fm = new PdfFontMetrics(fontPt, bold, cellFont, cellFont);
+        PdfFontMetrics fm = new PdfFontMetrics(fontPt, bold, italic, cellFont, cellFont);
         List<CellRichRun> richRuns = sh.GetCellRichRuns(r, c);
         if (richRuns != null && richRuns.Count > 0 && !wrap && text.IndexOf("\n") < 0) {
             double totalTw = 0.0;
@@ -1296,11 +1337,12 @@ public static class XlsxPdfExporter {
                 if (rr == null || rr.text == null || rr.text.Length == 0) { continue; }
                 double rPt = rr.fontSizePt > 0.0 ? (rr.fontSizePt * fontScale) : fontPt;
                 bool rB = rr.bold || bold;
+                bool rI = rr.italic || italic;
                 string rFn = (rr.fontName != null && rr.fontName.Length > 0) ? rr.fontName : cellFont;
-                if (rPt == fontPt && rB == bold && rFn == cellFont) {
+                if (rPt == fontPt && rB == bold && rI == italic && rFn == cellFont) {
                     totalTw = totalTw + fm.Measure(rr.text);
                 } else {
-                    totalTw = totalTw + PdfFontMetrics.MeasureStringEx(rr.text, rPt, rB, rFn, rFn);
+                    totalTw = totalTw + PdfFontMetrics.MeasureStringEx(rr.text, rPt, rB, rI, rFn, rFn);
                 }
             }
             double drawX = x + padX;
@@ -1322,10 +1364,10 @@ public static class XlsxPdfExporter {
                 string rFn = (rr.fontName != null && rr.fontName.Length > 0) ? rr.fontName : cellFont;
                 PdfColor rInk = rr.colorArgb != 0 ? PdfCanvas.ColorFromArgb(new Argb(rr.colorArgb), ink) : ink;
                 canvas.DrawTextRunEx(curX, baseY, rr.text, rPt, rInk, rB, rI, rU, rS, rFn, rFn);
-                if (rPt == fontPt && rB == bold && rFn == cellFont) {
+                if (rPt == fontPt && rB == bold && rI == italic && rFn == cellFont) {
                     curX = curX + fm.Measure(rr.text);
                 } else {
-                    curX = curX + PdfFontMetrics.MeasureStringEx(rr.text, rPt, rB, rFn, rFn);
+                    curX = curX + PdfFontMetrics.MeasureStringEx(rr.text, rPt, rB, rI, rFn, rFn);
                 }
             }
         } else if (wrap || text.IndexOf("\n") >= 0) {
@@ -1367,11 +1409,12 @@ public static class XlsxPdfExporter {
                         CellRichRun rr = richRuns[ri];
                         double rPt = rr.fontSizePt > 0.0 ? (rr.fontSizePt * fontScale) : fontPt;
                         bool rB = rr.bold || bold;
+                        bool rI = rr.italic || italic;
                         string rFn = (rr.fontName != null && rr.fontName.Length > 0) ? rr.fontName : cellFont;
-                        if (rPt == fontPt && rB == bold && rFn == cellFont) {
+                        if (rPt == fontPt && rB == bold && rI == italic && rFn == cellFont) {
                             lineRichW = lineRichW + fm.Measure(seg);
                         } else {
-                            lineRichW = lineRichW + PdfFontMetrics.MeasureStringEx(seg, rPt, rB, rFn, rFn);
+                            lineRichW = lineRichW + PdfFontMetrics.MeasureStringEx(seg, rPt, rB, rI, rFn, rFn);
                         }
                     }
                     double curX = x + padX;
@@ -1391,10 +1434,10 @@ public static class XlsxPdfExporter {
                         string rFn = (rr.fontName != null && rr.fontName.Length > 0) ? rr.fontName : cellFont;
                         PdfColor rInk = rr.colorArgb != 0 ? PdfCanvas.ColorFromArgb(new Argb(rr.colorArgb), ink) : ink;
                         canvas.DrawTextRunEx(curX, baseY, seg, rPt, rInk, rB, rI, rU, rS, rFn, rFn);
-                        if (rPt == fontPt && rB == bold && rFn == cellFont) {
+                        if (rPt == fontPt && rB == bold && rI == italic && rFn == cellFont) {
                             curX = curX + fm.Measure(seg);
                         } else {
-                            curX = curX + PdfFontMetrics.MeasureStringEx(seg, rPt, rB, rFn, rFn);
+                            curX = curX + PdfFontMetrics.MeasureStringEx(seg, rPt, rB, rI, rFn, rFn);
                         }
                     }
                 }

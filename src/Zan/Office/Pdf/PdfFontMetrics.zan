@@ -9,6 +9,7 @@ namespace Zan.Office.Pdf;
 public class PdfFontMetrics : IFontMetrics {
     public double fontSizePt;
     public bool bold;
+    public bool italic;
     public string latinFamily;
     public string eastAsiaFamily;
     private PdfTtfRunResolver ttfResolver;
@@ -49,6 +50,7 @@ public class PdfFontMetrics : IFontMetrics {
     public PdfFontMetrics(double fontSizePt) {
         this.fontSizePt = fontSizePt > 0.0 ? fontSizePt : 11.0;
         this.bold = false;
+        this.italic = false;
         this.latinFamily = "";
         this.eastAsiaFamily = "";
         this.ttfResolver = PdfTtfRegistry.CreateResolver("", "", false, false);
@@ -57,6 +59,7 @@ public class PdfFontMetrics : IFontMetrics {
     public PdfFontMetrics(double fontSizePt, bool bold) {
         this.fontSizePt = fontSizePt > 0.0 ? fontSizePt : 11.0;
         this.bold = bold;
+        this.italic = false;
         this.latinFamily = "";
         this.eastAsiaFamily = "";
         this.ttfResolver = PdfTtfRegistry.CreateResolver("", "", bold, false);
@@ -65,9 +68,19 @@ public class PdfFontMetrics : IFontMetrics {
     public PdfFontMetrics(double fontSizePt, bool bold, string latinFamily, string eastAsiaFamily) {
         this.fontSizePt = fontSizePt > 0.0 ? fontSizePt : 11.0;
         this.bold = bold;
+        this.italic = false;
         this.latinFamily = latinFamily == null ? "" : latinFamily;
         this.eastAsiaFamily = eastAsiaFamily == null ? "" : eastAsiaFamily;
         this.ttfResolver = PdfTtfRegistry.CreateResolver(this.latinFamily, this.eastAsiaFamily, bold, false);
+    }
+
+    public PdfFontMetrics(double fontSizePt, bool bold, bool italic, string latinFamily, string eastAsiaFamily) {
+        this.fontSizePt = fontSizePt > 0.0 ? fontSizePt : 11.0;
+        this.bold = bold;
+        this.italic = italic;
+        this.latinFamily = latinFamily == null ? "" : latinFamily;
+        this.eastAsiaFamily = eastAsiaFamily == null ? "" : eastAsiaFamily;
+        this.ttfResolver = PdfTtfRegistry.CreateResolver(this.latinFamily, this.eastAsiaFamily, bold, italic);
     }
 
     public double AdvanceOf(int codePoint) {
@@ -117,6 +130,63 @@ public class PdfFontMetrics : IFontMetrics {
         return (font.ascender - font.descender) * this.fontSizePt / font.unitsPerEm;
     }
 
+    // 按 Word 行框规则解析垂直升降部（磅）：
+    // - 跨平台标准 Office 字体优先走 PdfCanonicalMetrics.TryVerticalMetrics；
+    // - 东亚文字叠加 EastAsianLineFactor 并将行距余量平分至上升部与下降部；
+    // - 西文优先采用 OS/2 usWinAscent/usWinDescent 与 hhea.ascender/descender+lineGap 取大值。
+    public static void ResolveWordVerticalMetrics(string latinFamily, string eastAsiaFamily,
+        bool bold, bool italic, double sizePt, string text, out double ascentPt, out double descentPt) {
+        ascentPt = 0.0;
+        descentPt = 0.0;
+        if (text == null || text.Length == 0 || sizePt <= 0.0) { return; }
+        int cp = Zan.Docx.DocParagraphSpacing.FirstEastAsianCodePoint(text);
+        bool east = cp > 0 && eastAsiaFamily != null && eastAsiaFamily != "";
+        string family = east ? eastAsiaFamily : latinFamily;
+        if (family == null || family == "") { return; }
+        PdfTtfRunResolver resolver = PdfTtfRegistry.CreateResolver(latinFamily, eastAsiaFamily, bold, italic);
+        int gid = 0;
+        int slot = -1;
+        bool synthetic = false;
+        PdfTtfFontData font = resolver.Resolve(cp > 0 ? cp : 65, out gid, out synthetic, out slot);
+        double ascEm = 0.0;
+        double descEm = 0.0;
+        if (PdfCanonicalMetrics.TryVerticalMetrics(family, font, east, out ascEm, out descEm)) {
+            double hCanon = (ascEm + descEm) * sizePt;
+            double aCanon = ascEm * sizePt;
+            if (east) {
+                double leadingCanon = hCanon * (Zan.Docx.DocParagraphSpacing.EastAsianLineFactor - 1.0);
+                aCanon = aCanon + leadingCanon * 0.5;
+                hCanon = hCanon + leadingCanon;
+            }
+            ascentPt = aCanon;
+            descentPt = hCanon - aCanon;
+            return;
+        }
+        if (font == null || font.unitsPerEm <= 0 || font.ascender <= font.descender) { return; }
+        double unit = sizePt / (double)font.unitsPerEm;
+        double h = (double)(font.ascender - font.descender) * unit;
+        double a = (double)font.ascender * unit;
+        if (east) {
+            double leading = h * (Zan.Docx.DocParagraphSpacing.EastAsianLineFactor - 1.0);
+            a = a + leading * 0.5;
+            h = h + leading;
+        } else {
+            int winAsc = (font.winAscent > 0 && font.winAscent + font.winDescent <= font.unitsPerEm * 4)
+                ? font.winAscent : font.ascender;
+            int winDesc = (font.winAscent > 0 && font.winAscent + font.winDescent <= font.unitsPerEm * 4)
+                ? font.winDescent : -font.descender;
+            double winH = (double)(winAsc + winDesc) * unit;
+            if (font.hheaBytes != null && font.hheaBytes.Length >= 10) {
+                int gap = (font.hheaBytes[8] & 255) * 256 + (font.hheaBytes[9] & 255);
+                if (gap < 32768) { h = h + (double)gap * unit; }
+            }
+            if (winH > h) { h = winH; }
+            a = h - (double)winDesc * unit;
+        }
+        ascentPt = a;
+        descentPt = h - a;
+    }
+
     public double Ascent() { return this.fontSizePt * 0.85; }
     public double Descent() { return this.fontSizePt * 0.20; }
     public double LineGap() { return 0.0; }
@@ -147,13 +217,18 @@ public class PdfFontMetrics : IFontMetrics {
 
     // 计算整段 UTF-8 文本在给定字号下的宽度（pt）。
     public static double MeasureString(string text, double fontSizePt, bool bold) {
-        return PdfFontMetrics.MeasureStringEx(text, fontSizePt, bold, "", "");
+        return PdfFontMetrics.MeasureStringEx(text, fontSizePt, bold, false, "", "");
     }
 
     public static double MeasureStringEx(string text, double fontSizePt, bool bold,
         string latinFamily, string eastAsiaFamily) {
+        return PdfFontMetrics.MeasureStringEx(text, fontSizePt, bold, false, latinFamily, eastAsiaFamily);
+    }
+
+    public static double MeasureStringEx(string text, double fontSizePt, bool bold, bool italic,
+        string latinFamily, string eastAsiaFamily) {
         if (text == null || text == "") { return 0.0; }
-        PdfFontMetrics fm = new PdfFontMetrics(fontSizePt, bold, latinFamily, eastAsiaFamily);
+        PdfFontMetrics fm = new PdfFontMetrics(fontSizePt, bold, italic, latinFamily, eastAsiaFamily);
         return fm.Measure(text);
     }
 }

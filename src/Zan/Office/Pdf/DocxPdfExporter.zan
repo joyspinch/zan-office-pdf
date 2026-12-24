@@ -272,7 +272,8 @@ public static partial class DocxPdfExporter {
             if (rf == null) { continue; }
             double sz = rf.szHalf > 0 ? (rf.szHalf / 2.0) : domPt;
             bool b = rf.bold == DocTriState.On;
-            if (Math.Abs(sz - domPt) > 0.05 || b != domFm.bold || rf.fontName != domFm.latinFamily || rf.eastAsia != domFm.eastAsiaFamily) {
+            bool it = rf.italic == DocTriState.On;
+            if (Math.Abs(sz - domPt) > 0.05 || b != domFm.bold || it != domFm.italic || rf.fontName != domFm.latinFamily || rf.eastAsia != domFm.eastAsiaFamily) {
                 hasDiff = true;
                 break;
             }
@@ -285,9 +286,10 @@ public static partial class DocxPdfExporter {
             DocRunFormat rf = sp.fmt;
             double sz = (rf != null && rf.szHalf > 0) ? (rf.szHalf / 2.0) : domPt;
             bool b = rf != null && rf.bold == DocTriState.On;
+            bool it = rf != null && rf.italic == DocTriState.On;
             string fn = (rf != null && rf.fontName != null) ? rf.fontName : "";
             string ea = (rf != null && rf.eastAsia != null) ? rf.eastAsia : "";
-            mspans.Add(new TextMetricSpan(sp.byteStart, sp.byteEnd, new PdfFontMetrics(sz, b, fn, ea)));
+            mspans.Add(new TextMetricSpan(sp.byteStart, sp.byteEnd, new PdfFontMetrics(sz, b, it, fn, ea)));
         }
         return mspans.Count > 0 ? mspans : null;
     }
@@ -464,7 +466,17 @@ public static partial class DocxPdfExporter {
             PdfFontMetrics fm = DocxPdfExporter.DominantFontMetrics(doc, pf, seg.spans, out domPt);
             ParagraphStyle st = DocxPdfExporter.BuildParaStyle(pf, domPt);
             st.leftIndent = st.leftIndent + listExtraLeft;
-            double lineAdv = DocxPdfExporter.LineAdvanceOf(pf, fm, st, seg.text);
+            DocWordLineMetrics lm = DocWordLineMetrics.FromSegment(seg, domPt);
+            if (lm.ascent <= 0.0 && seg.spans.Count == 0 && doc != null) {
+                string pStyleId = pf != null ? pf.styleId : "";
+                DocRunFormat mark = pf != null ? pf.markRunFormat : null;
+                DocRunFormat baseRun = DocStyles.EffectiveRun(doc.styles, pStyleId, mark);
+                lm.Include(baseRun, " ", domPt);
+            }
+            double fallbackAdv = DocxPdfExporter.LineAdvanceOf(pf, fm, st, seg.text);
+            double lineAdv = lm.Advance(pf, fallbackAdv);
+            double lineBaseline = lm.Baseline(pf, fm.Ascent());
+            double lineBoxH = lm.LineBoxHeight(pf, fm.Ascent(), fm.Descent());
 
             if (wrapRun != null && si == 0 && canvas.PageCount() - 1 == paraStartPageIdx) {
                 int wrapCol = flow.curCol;
@@ -480,7 +492,7 @@ public static partial class DocxPdfExporter {
                     double pageLim = fnTracker != null ? fnTracker.PageBottomLimit(curPIdx, flow.contentBottom) : flow.contentBottom;
                     double pendingReserve = (!fnAssigned && fnNewH > 0.0)
                         ? ((fnTracker.pageFnReserved[curPIdx] <= 0.1 ? 16.0 : 0.0) + fnNewH) : 0.0;
-                    if (flow.curY + fm.Ascent() + fm.Descent() > pageLim - pendingReserve && flow.curY > flow.mTop + 0.5) {
+                    if (flow.curY + lineBoxH > pageLim - pendingReserve + 0.001 && flow.curY > flow.mTop + 0.5) {
                         flow.AdvanceColumnOrPage(canvas, fnTracker);
                         curPIdx = canvas.PageCount() - 1;
                         // 跨页或跨栏后图片不再位于当前页/栏，立即退出窄栏模式以全栏宽重排剩余正文。
@@ -499,7 +511,7 @@ public static partial class DocxPdfExporter {
                         fnAssigned = true;
                     }
                     LayoutLine ln = narrowLines[nli];
-                    double baseY = flow.curY + fm.Ascent();
+                    double baseY = flow.curY + lineBaseline;
                     double colX = flow.ColX() + textXOff;
                     if (nli == 0 && listMarker.Length > 0) {
                         double mw = PdfFontMetrics.MeasureString(listMarker, domPt, false);
@@ -510,7 +522,7 @@ public static partial class DocxPdfExporter {
                     }
                     DocxPdfExporter.DrawLayoutLine(canvas, colX, baseY, ln, seg, domPt,
                         p.tocRole == 2, narrowW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr);
-                    flow.RecordUsage(curPIdx, flow.curY + fm.Ascent() + fm.Descent());
+                    flow.RecordUsage(curPIdx, flow.curY + lineBoxH);
                     flow.curY = flow.curY + lineAdv;
                     consumedBytes = ln.byteEnd;
                     drewNarrow = true;
@@ -540,14 +552,14 @@ public static partial class DocxPdfExporter {
                             rln.byteEnd = rln.byteEnd + consumedBytes;
                             int curPIdx = canvas.PageCount() - 1;
                             double pageLim = fnTracker != null ? fnTracker.PageBottomLimit(curPIdx, flow.contentBottom) : flow.contentBottom;
-                            if (flow.curY + fm.Ascent() + fm.Descent() > pageLim && flow.curY > flow.mTop + 0.5) {
+                            if (flow.curY + lineBoxH > pageLim + 0.001 && flow.curY > flow.mTop + 0.5) {
                                 flow.AdvanceColumnOrPage(canvas, fnTracker);
                                 curPIdx = canvas.PageCount() - 1;
                             }
-                            double baseY = flow.curY + fm.Ascent();
+                            double baseY = flow.curY + lineBaseline;
                             DocxPdfExporter.DrawLayoutLine(canvas, flow.ColX(), baseY, rln, seg, domPt,
                                 p.tocRole == 2, flow.colW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr);
-                            flow.RecordUsage(curPIdx, flow.curY + fm.Ascent() + fm.Descent());
+                            flow.RecordUsage(curPIdx, flow.curY + lineBoxH);
                             flow.curY = flow.curY + lineAdv;
                         }
                     }
@@ -566,18 +578,18 @@ public static partial class DocxPdfExporter {
                 double pLim0 = fnTracker != null ? fnTracker.PageBottomLimit(pIdx0, flow.contentBottom) : flow.contentBottom;
                 double remH = pLim0 - flow.curY;
                 double fullColH = flow.contentBottom - flow.mTop;
-                double paraNeedH = (double)(lines.Count - 1) * lineAdv + fm.Ascent() + fm.Descent();
+                double paraNeedH = (double)(lines.Count - 1) * lineAdv + lineBoxH;
                 bool pushNext = false;
-                if (st.keepLinesTogether && paraNeedH > remH && paraNeedH <= fullColH) {
+                if (st.keepLinesTogether && paraNeedH > remH + 0.001 && paraNeedH <= fullColH) {
                     pushNext = true;
                 }
                 if (!pushNext && st.keepWithNext && si == segs.Count - 1
-                    && paraNeedH + lineAdv > remH && paraNeedH + lineAdv <= fullColH) {
+                    && paraNeedH + lineAdv > remH + 0.001 && paraNeedH + lineAdv <= fullColH) {
                     pushNext = true;
                 }
                 int remFit = 0;
                 double yProbe = flow.curY;
-                while (yProbe + fm.Ascent() + fm.Descent() <= pLim0 && remFit < lines.Count + 2) {
+                while (yProbe + lineBoxH <= pLim0 + 0.001 && remFit < lines.Count + 2) {
                     remFit = remFit + 1;
                     yProbe = yProbe + lineAdv;
                 }
@@ -603,11 +615,11 @@ public static partial class DocxPdfExporter {
                     double pLim = fnTracker != null ? fnTracker.PageBottomLimit(simPage, flow.contentBottom) : flow.contentBottom;
                     double pRes = (!fnAssigned && fnNewH > 0.0)
                         ? ((fnTracker.pageFnReserved[simPage] <= 0.1 ? 16.0 : 0.0) + fnNewH) : 0.0;
-                    if (simY + fm.Ascent() + fm.Descent() > pLim - pRes && simY > flow.mTop + 0.5) {
+                    if (simY + lineBoxH > pLim - pRes + 0.001 && simY > flow.mTop + 0.5) {
                         break;
                     }
                     if (!simActive) { simStartY = simY; simActive = true; }
-                    simEndY = simY + fm.Ascent() + fm.Descent();
+                    simEndY = simY + lineBoxH;
                     simY = simY + lineAdv;
                 }
                 if (simActive) {
@@ -622,7 +634,7 @@ public static partial class DocxPdfExporter {
                 double pageLim = fnTracker != null ? fnTracker.PageBottomLimit(curPIdx, flow.contentBottom) : flow.contentBottom;
                 double pendingReserve = (!fnAssigned && fnNewH > 0.0)
                     ? ((fnTracker.pageFnReserved[curPIdx] <= 0.1 ? 16.0 : 0.0) + fnNewH) : 0.0;
-                if (flow.curY + fm.Ascent() + fm.Descent() > pageLim - pendingReserve && flow.curY > flow.mTop + 0.5) {
+                if (flow.curY + lineBoxH > pageLim - pendingReserve + 0.001 && flow.curY > flow.mTop + 0.5) {
                     flow.AdvanceColumnOrPage(canvas, fnTracker);
                     curPIdx = canvas.PageCount() - 1;
                 }
@@ -639,7 +651,7 @@ public static partial class DocxPdfExporter {
                     fnAssigned = true;
                 }
                 LayoutLine ln = lines[li];
-                double baseY = flow.curY + fm.Ascent();
+                double baseY = flow.curY + lineBaseline;
                 double colX = flow.ColX();
                 if (si == 0 && li == 0 && listMarker.Length > 0) {
                     double mw = PdfFontMetrics.MeasureString(listMarker, domPt, false);
@@ -650,7 +662,7 @@ public static partial class DocxPdfExporter {
                 }
                 DocxPdfExporter.DrawLayoutLine(canvas, colX, baseY, ln, seg, domPt,
                     p.tocRole == 2, flow.colW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr);
-                flow.RecordUsage(curPIdx, flow.curY + fm.Ascent() + fm.Descent());
+                flow.RecordUsage(curPIdx, flow.curY + lineBoxH);
                 flow.curY = flow.curY + lineAdv;
             }
         }

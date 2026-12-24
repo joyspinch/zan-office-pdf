@@ -681,7 +681,8 @@ public static partial class DocxPdfExporter {
                     double dPt = cl.paraFontPts[pi];
                     double adv = cl.paraLineAdvs[pi];
                     double py = rowY + cl.topInset + vOff + cl.paraOffsets[pi];
-                    double asc = dPt * 0.85;
+                    double asc = (cl.paraBaselines != null && pi < cl.paraBaselines.Count)
+                        ? cl.paraBaselines[pi] : (dPt * 0.85);
                     for (int li = 0; li < plines.Count; li = li + 1) {
                         DocxPdfExporter.DrawLayoutLine(canvas, rx + cPadL, py + asc,
                             plines[li], pseg, dPt, false, textW, curPIdxT + 1, totalPages, "", dateStr, timeStr);
@@ -970,13 +971,26 @@ public static partial class DocxPdfExporter {
                     PdfFontMetrics fm = DocxPdfExporter.DominantFontMetrics(doc, pf, seg.spans, out pt);
                     ParagraphStyle style = DocxPdfExporter.BuildParaStyle(pf, pt);
                     double paraLayoutW = tc.noWrap ? 100000.0 : innerW;
-                    List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(seg.text, fm, style, paraLayoutW);
-                    double adv = DocxPdfExporter.LineAdvanceOf(pf, fm, style, seg.text);
+                    List<TextMetricSpan> mspans = DocxPdfExporter.BuildPdfMetricSpans(seg, pt, fm);
+                    List<LayoutLine> lines = mspans != null
+                        ? TextLayoutEngine.LayoutParagraphSpans(seg.text, fm, mspans, style, paraLayoutW)
+                        : TextLayoutEngine.LayoutParagraph(seg.text, fm, style, paraLayoutW);
+                    DocWordLineMetrics lm = DocWordLineMetrics.FromSegment(seg, pt);
+                    if (lm.ascent <= 0.0 && seg.spans.Count == 0 && doc != null) {
+                        string pStyleId = pf != null ? pf.styleId : "";
+                        DocRunFormat mark = pf != null ? pf.markRunFormat : null;
+                        DocRunFormat baseRun = DocStyles.EffectiveRun(doc.styles, pStyleId, mark);
+                        lm.Include(baseRun, " ", pt);
+                    }
+                    double fallbackAdv = DocxPdfExporter.LineAdvanceOf(pf, fm, style, seg.text);
+                    double adv = lm.Advance(pf, fallbackAdv);
+                    double basePt = lm.Baseline(pf, pt * 0.85);
                     cl.paraOffsets.Add(cellH - padding);
                     cl.paraLines.Add(lines);
                     cl.paraSegs.Add(seg);
                     cl.paraFontPts.Add(pt);
                     cl.paraLineAdvs.Add(adv);
+                    cl.paraBaselines.Add(basePt);
                     cellH += (lines.Count > 0 ? lines.Count : 1) * adv;
                 }
                 cellH = DocxPdfExporter.CollectCellParaImages(doc, cp, pf, innerW, maxImgH, padding, cl, cellH);
@@ -1814,11 +1828,12 @@ public static partial class DocxPdfExporter {
         return 11.0;
     }
 
-    // 构造与段落主字体族及粗体一致的 PdfFontMetrics，消除换行列宽与实际绘制字形度量偏差。
+    // 构造与段落主字体族及粗斜体一致的 PdfFontMetrics，消除换行列宽与实际绘制字形度量偏差。
     static PdfFontMetrics DominantFontMetrics(DocDocument doc, string paraStyleId,
         List<DocPdfRunSpan> spans, out double domPt) {
         domPt = DocxPdfExporter.DominantFontPt(doc, paraStyleId, spans);
         bool domBold = false;
+        bool domItalic = false;
         string domLat = "";
         string domEa = "";
         bool domSet = false;
@@ -1828,6 +1843,7 @@ public static partial class DocxPdfExporter {
                 if (sp.byteEnd > sp.byteStart && sp.fmt != null) {
                     domSet = true;
                     domBold = sp.fmt.bold == DocTriState.On;
+                    domItalic = sp.fmt.italic == DocTriState.On;
                     domLat = (sp.fmt.fontName != null && sp.fmt.fontName.Length > 0) ? sp.fmt.fontName : (sp.fmt.csFont != null ? sp.fmt.csFont : "");
                     domEa = sp.fmt.eastAsia != null ? sp.fmt.eastAsia : "";
                     break;
@@ -1838,17 +1854,19 @@ public static partial class DocxPdfExporter {
             DocRunFormat baseRun = DocStyles.EffectiveRun(doc.styles, paraStyleId, null);
             if (baseRun != null) {
                 domBold = baseRun.bold == DocTriState.On;
+                domItalic = baseRun.italic == DocTriState.On;
                 domLat = (baseRun.fontName != null && baseRun.fontName.Length > 0) ? baseRun.fontName : (baseRun.csFont != null ? baseRun.csFont : "");
                 domEa = baseRun.eastAsia != null ? baseRun.eastAsia : "";
             }
         }
-        return new PdfFontMetrics(domPt, domBold, domLat, domEa);
+        return new PdfFontMetrics(domPt, domBold, domItalic, domLat, domEa);
     }
 
     static PdfFontMetrics DominantFontMetrics(DocDocument doc, DocParaFormat pf,
         List<DocPdfRunSpan> spans, out double domPt) {
         domPt = DocxPdfExporter.DominantFontPt(doc, pf, spans);
         bool domBold = false;
+        bool domItalic = false;
         string domLat = "";
         string domEa = "";
         bool domSet = false;
@@ -1858,6 +1876,7 @@ public static partial class DocxPdfExporter {
                 if (sp.byteEnd > sp.byteStart && sp.fmt != null) {
                     domSet = true;
                     domBold = sp.fmt.bold == DocTriState.On;
+                    domItalic = sp.fmt.italic == DocTriState.On;
                     domLat = (sp.fmt.fontName != null && sp.fmt.fontName.Length > 0) ? sp.fmt.fontName : (sp.fmt.csFont != null ? sp.fmt.csFont : "");
                     domEa = sp.fmt.eastAsia != null ? sp.fmt.eastAsia : "";
                     break;
@@ -1870,11 +1889,12 @@ public static partial class DocxPdfExporter {
             DocRunFormat baseRun = DocStyles.EffectiveRun(doc.styles, paraStyleId, mark);
             if (baseRun != null) {
                 domBold = baseRun.bold == DocTriState.On;
+                domItalic = baseRun.italic == DocTriState.On;
                 domLat = (baseRun.fontName != null && baseRun.fontName.Length > 0) ? baseRun.fontName : (baseRun.csFont != null ? baseRun.csFont : "");
                 domEa = baseRun.eastAsia != null ? baseRun.eastAsia : "";
             }
         }
-        return new PdfFontMetrics(domPt, domBold, domLat, domEa);
+        return new PdfFontMetrics(domPt, domBold, domItalic, domLat, domEa);
     }
 
     static ParagraphStyle BuildParaStyle(DocParaFormat pf, double domPt) {
