@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Zan.Pdf;
 using Zan.Office.Core;
 using Zan.Docx;
@@ -1619,6 +1620,30 @@ public static partial class DocxPdfExporter {
                 double syMid = runBaseY - szPt * 0.30;
                 canvas.DrawLine(xStart, syMid - lw * 1.4, curX, syMid - lw * 1.4, ink, lw, false);
                 canvas.DrawLine(xStart, syMid + lw * 1.4, curX, syMid + lw * 1.4, ink, lw, false);
+            }
+            if (rf.emphasisMark != null && rf.emphasisMark.Length > 0 && rf.emphasisMark != "none" && curX > xStart) {
+                byte[] emBytes = Encoding.UTF8.GetBytes(slice);
+                int cpCount = 0;
+                for (int bi = 0; bi < emBytes.Length; bi = bi + 1) {
+                    int bv = (int)emBytes[bi];
+                    if ((bv & 0xC0) != 0x80 && bv > 32) { cpCount = cpCount + 1; }
+                }
+                if (cpCount > 0) {
+                    double stepX = (curX - xStart) / (double)cpCount;
+                    double dotD = szPt * 0.14;
+                    if (dotD < 1.0) { dotD = 1.0; }
+                    if (dotD > 3.2) { dotD = 3.2; }
+                    double emY = runBaseY + szPt * ((under || customUnder) ? 0.32 : 0.24);
+                    bool isCircle = rf.emphasisMark == "circle";
+                    for (int ci = 0; ci < cpCount; ci = ci + 1) {
+                        double cx = xStart + stepX * ((double)ci + 0.5);
+                        if (isCircle) {
+                            canvas.StrokeEllipse(cx - dotD * 0.5, emY - dotD * 0.5, dotD, dotD, ink, dotD * 0.28);
+                        } else {
+                            canvas.FillEllipse(cx - dotD * 0.5, emY - dotD * 0.5, dotD, dotD, ink);
+                        }
+                    }
+                }
             }
             if (sp.isHyperlink && sp.hyperlinkUrl != null && sp.hyperlinkUrl != "" && curX > xStart) {
                 canvas.AddLinkAnnotation(xStart, runBaseY - szPt * 0.9, curX - xStart, szPt * 1.15, sp.hyperlinkUrl);

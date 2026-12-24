@@ -623,7 +623,7 @@ public static class PptxPdfExporter {
 
         bool noWrap = tb.wrap == "none";
         double layoutW = noWrap ? 100000.0 : colW;
-        double bodyRotDeg = tb.rot != 0 ? ((double)tb.rot / 60000.0) : 0.0;
+        double bodyRotDeg = (!tb.upright && tb.rot != 0) ? ((double)tb.rot / 60000.0) : 0.0;
 
         List<PptPdfParaLayout> layouts = new List<PptPdfParaLayout>();
         double totalH = PptxPdfExporter.BuildBoxLayouts(tb, layoutW, curScale, lnRed, layouts);
@@ -1574,7 +1574,7 @@ public static class PptxPdfExporter {
             if (!domSet && !r.isBr && r.text != null && r.text != "") {
                 domSet = true;
                 domBold = r.runFormat.bold == PptTriState.On;
-                domLat = (r.runFormat.fontName != null && r.runFormat.fontName.Length > 0) ? r.runFormat.fontName : (r.runFormat.csFont != null ? r.runFormat.csFont : "");
+                domLat = (r.runFormat.fontName != null && r.runFormat.fontName.Length > 0) ? r.runFormat.fontName : ((r.runFormat.csFont != null && r.runFormat.csFont.Length > 0) ? r.runFormat.csFont : (r.runFormat.symFont != null ? r.runFormat.symFont : ""));
                 domEa = r.runFormat.eastAsia != null ? r.runFormat.eastAsia : "";
             }
             if (r.isBr) {
@@ -1708,7 +1708,7 @@ public static class PptxPdfExporter {
                     PptRunFormat rf = rs.fmt;
                     double spt = (rf != null && rf.sz > 0 ? (rf.sz / 100.0) : defaultPt) * fontScale;
                     bool sb2 = rf != null && rf.bold == PptTriState.On;
-                    string fn = (rf != null && rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : ((rf != null && rf.csFont != null) ? rf.csFont : "");
+                    string fn = (rf != null && rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : ((rf != null && rf.csFont != null && rf.csFont.Length > 0) ? rf.csFont : ((rf != null && rf.symFont != null) ? rf.symFont : ""));
                     string ea = (rf != null && rf.eastAsia != null) ? rf.eastAsia : "";
                     mspans.Add(new TextMetricSpan(rs.byteStart, rs.byteEnd, new PdfFontMetrics(spt, sb2, fn, ea)));
                 }
@@ -1782,7 +1782,7 @@ public static class PptxPdfExporter {
                 effCharExtra = effCharExtra + (rf.spc / 100.0);
             }
             PdfColor ink = PdfCanvas.ColorFromArgb(rf.EffectiveColor(), defaultInk);
-            string effFont = (rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : (rf.csFont != null ? rf.csFont : "");
+            string effFont = (rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : ((rf.csFont != null && rf.csFont.Length > 0) ? rf.csFont : (rf.symFont != null ? rf.symFont : ""));
             Argb hl = rf.EffectiveHighlight();
             if (!hl.IsNone()) {
                 double hw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, effFont, rf.eastAsia);
