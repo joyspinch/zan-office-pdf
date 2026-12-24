@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Zan.Office.Core;
 using Zan.Office.Pdf;
 using Zan.Pdf;
 using Zan.Docx;
@@ -201,10 +202,174 @@ class Program {
         Check(small[2].xs.Count < paths[2].xs.Count && small[3].xs.Count < paths[3].xs.Count, "size adaptive");
     }
 
+    static void WordParity() {
+        DocDocument doc = new DocDocument();
+        doc.page.headerDist = 540;
+        doc.page.footerDist = 600;
+        doc.page.gutter = 360;
+        doc.headerText = "HeaderDist";
+        doc.footerText = "FooterDist";
+        doc.headerFooterModified = true;
+
+        DocStyle tStyle = new DocStyle(DocStyleKind.Table, "CondGrid");
+        tStyle.tblCondStyles = new Dictionary<string, DocTableCondStyle>();
+        DocTableCondStyle hdrCond = new DocTableCondStyle();
+        hdrCond.shading = Argb.FromRgb(28, 62, 122);
+        hdrCond.runFormat.bold = DocTriState.On;
+        tStyle.tblCondStyles.Add("firstRow", hdrCond);
+        doc.styles.Add(tStyle);
+
+        DocParagraph p1 = new DocParagraph();
+        p1.paraFormat.outlineLvl = 0;
+        p1.paraFormat.beforeLines = 100;
+        p1.paraFormat.afterLines = 120;
+        p1.paraFormat.indLeftChars = 150;
+        p1.paraFormat.firstLineChars = 200;
+        p1.paraFormat.AddTabStop(3200, "right", "dot");
+        DocRunFormat markFmt = new DocRunFormat();
+        markFmt.szHalf = 26;
+        p1.paraFormat.markRunFormat = markFmt;
+        p1.AddRunWith("capsword\tend", new DocRunFormat().SetCaps(true));
+        p1.AddRunWith(" smallstrike", new DocRunFormat().SetSmallCaps(true).SetDoubleStrike(true));
+        p1.AddRunWith("vanishsecret", new DocRunFormat().SetVanish(true));
+        doc.AddParagraph(p1);
+
+        DocTable tbl = doc.AddTable(2400, 3600);
+        tbl.styleId = "CondGrid";
+        tbl.tblLookMask = 0x04A0;
+        tbl.indentTwips = 480;
+        tbl.cellMarginX = 120;
+        tbl.cellMarginRight = 240;
+        DocTableRow r0 = tbl.AddRow();
+        DocTableCell c0 = r0.AddCell();
+        c0.widthPct = 2000;
+        c0.marginLeft = 180;
+        c0.marginRight = 300;
+        c0.textDirection = "tbRl";
+        c0.noWrap = true;
+        ((DocParagraph)c0.blocks[0]).AddRun("VertHdr");
+        DocTableCell c1 = r0.AddCell();
+        c1.widthPct = 3000;
+        c1.noWrap = true;
+        ((DocParagraph)c1.blocks[0]).AddRun("NoWrapCellContentLongLine");
+
+        PdfExportResult res;
+        byte[] pdf = DocxPdfExporter.ExportToBytes(doc, out res);
+        Check(res.ok && res.pageCount >= 1 && ValidOffsets(pdf), "word parity pdf valid");
+        string full = Encoding.GetString(pdf);
+        string s0 = PageStream(pdf, 0);
+        Check(full.Contains("/Type /Outlines"), "word outlineLvl bookmark");
+        Check(s0.Contains(" Tm"), "word vertical cell text matrix");
+
+        DocDocument docCaps = new DocDocument();
+        DocParagraph pc1 = new DocParagraph();
+        pc1.AddRunWith("capsword", new DocRunFormat().SetCaps(true));
+        pc1.AddRunWith("vanishsecret", new DocRunFormat().SetVanish(true));
+        docCaps.AddParagraph(pc1);
+        DocDocument docUpper = new DocDocument();
+        docUpper.AddText("CAPSWORD");
+        DocDocument docLower = new DocDocument();
+        docLower.AddText("capsword");
+        string sCaps = PageStream(DocxPdfExporter.ExportToBytes(docCaps, out res), 0);
+        string sUpper = PageStream(DocxPdfExporter.ExportToBytes(docUpper, out res), 0);
+        string sLower = PageStream(DocxPdfExporter.ExportToBytes(docLower, out res), 0);
+        Check(sCaps == sUpper && sCaps != sLower, "word caps and vanish stream equivalence");
+    }
+
+    static void PptParity() {
+        Presentation pres = new Presentation();
+        Slide s1 = pres.AddSlide();
+
+        PptShape tb = s1.AddTextBox(400000, 300000, 4200000, 1800000, "lowerhead");
+        tb.txBody.numCol = 2;
+        tb.txBody.spcCol = 182880;
+        tb.txBody.lIns = 100000;
+        tb.txBody.rIns = 120000;
+        tb.txBody.autofitKind = 2;
+        tb.txBody.fontScale = 88000;
+        tb.txBody.lnSpcReduction = 10000;
+        tb.txBody.paras[0].paraFormat.bulletKind = 2;
+        tb.txBody.paras[0].paraFormat.bulletChar = "•";
+        tb.txBody.paras[0].paraFormat.SetBuClr(Argb.FromRgb(200, 40, 60)).SetBuSzPct(120000).SetBuFont("Arial");
+        tb.txBody.paras[0].runs[0].runFormat.SetCap("all");
+        PptParagraph p2 = tb.txBody.AddParagraph();
+        PptRun r2 = new PptRun();
+        r2.text = "coltwo";
+        p2.runs.Add(r2);
+
+        PptShape rotTb = s1.AddTextBox(4800000, 300000, 2200000, 900000, "RotNoWrap");
+        rotTb.txBody.wrap = "none";
+        rotTb.txBody.rot = 540000;
+
+        PptShape vertTb = s1.AddTextBox(7200000, 300000, 1400000, 2200000, "竖排框");
+        vertTb.txBody.vert = "eaVert";
+
+        PptShape line = s1.AddShape("line", 400000, 2400000, 3200000, 100000);
+        line.lineWidthPt = 2.0;
+        line.lineDash = "dash";
+        line.lineHeadEnd = "triangle";
+        line.lineTailEnd = "stealth";
+        line.resolvedLineColor = Argb.FromRgb(30, 80, 160);
+
+        PptTable ptbl = new PptTable();
+        ptbl.xfrm = new PptXfrm(400000, 2800000, 4400000, 1500000);
+        ptbl.colWidths.Add(2200000);
+        ptbl.colWidths.Add(2200000);
+        ptbl.firstRow = true;
+        ptbl.lastRow = true;
+        ptbl.lastCol = true;
+        ptbl.dirty = true;
+        PptTableRow pr0 = new PptTableRow();
+        PptTableCell pc0 = new PptTableCell();
+        pc0.anchor = "ctr";
+        pc0.vert = "eaVert";
+        pc0.borderTopNone = true;
+        pc0.borderBottomColor = Argb.FromRgb(22, 163, 74);
+        pc0.borderBottomWidthPt = 2.5;
+        PptParagraph pp0 = new PptParagraph();
+        PptRun prun0 = new PptRun();
+        prun0.text = "CellVert";
+        pp0.runs.Add(prun0);
+        pc0.txBody.paras.Add(pp0);
+        pr0.cells.Add(pc0);
+        PptTableCell pc1 = new PptTableCell();
+        pc1.anchor = "b";
+        PptParagraph pp1 = new PptParagraph();
+        PptRun prun1 = new PptRun();
+        prun1.text = "LastCol";
+        pp1.runs.Add(prun1);
+        pc1.txBody.paras.Add(pp1);
+        pr0.cells.Add(pc1);
+        ptbl.rows.Add(pr0);
+        s1.shapes.Add(ptbl);
+        s1.EnsureAllShapeIds();
+
+        PdfExportResult res;
+        byte[] pdf = PptxPdfExporter.ExportToBytes(pres, out res);
+        Check(res.ok && res.pageCount == 1 && ValidOffsets(pdf), "ppt parity pdf valid");
+        string s0 = PageStream(pdf, 0);
+        Check(s0.Contains(" d\n"), "ppt dashed line");
+        Check(s0.Contains(" Tm"), "ppt rotated and vertical text matrix");
+
+        Presentation presCap = new Presentation();
+        PptShape capSp = presCap.AddSlide().AddTextBox(400000, 300000, 3000000, 800000, "lowerhead");
+        capSp.txBody.paras[0].runs[0].runFormat.SetCap("all");
+        Presentation presUp = new Presentation();
+        presUp.AddSlide().AddTextBox(400000, 300000, 3000000, 800000, "LOWERHEAD");
+        Presentation presLo = new Presentation();
+        presLo.AddSlide().AddTextBox(400000, 300000, 3000000, 800000, "lowerhead");
+        string pCap = PageStream(PptxPdfExporter.ExportToBytes(presCap, out res), 0);
+        string pUp = PageStream(PptxPdfExporter.ExportToBytes(presUp, out res), 0);
+        string pLo = PageStream(PptxPdfExporter.ExportToBytes(presLo, out res), 0);
+        Check(pCap == pUp && pCap != pLo, "ppt rPr cap=all stream equivalence");
+    }
+
     static int Main() {
         Curves();
         Canvas();
         Office();
+        WordParity();
+        PptParity();
         if (failures == 0) { Console.WriteLine("office pdf ok"); }
         return failures;
     }
