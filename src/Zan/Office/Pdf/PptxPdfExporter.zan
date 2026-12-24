@@ -675,7 +675,7 @@ public static class PptxPdfExporter {
         double vOff = TextLayoutEngine.VerticalOffset(va, effUsedH, boxH);
         if (vOff < 0.0) { vOff = 0.0; }
 
-        bool clipText = !noWrap && bodyRotDeg == 0.0;
+        bool clipText = bodyRotDeg == 0.0 && (tb.horzOverflow == "clip" || tb.vertOverflow == "clip" || (!noWrap && tb.horzOverflow != "overflow" && tb.vertOverflow != "overflow"));
         if (clipText) { canvas.PushClip(x + 0.5, y + 0.5, w - 1.0, h - 1.0); }
         if (bodyRotDeg != 0.0) {
             double rad = bodyRotDeg * 3.141592653589793 / 180.0;
@@ -777,7 +777,8 @@ public static class PptxPdfExporter {
                     if (pl.bulletPrefix != "") {
                         double bPt = pl.bulletFontPt > 0.0 ? pl.bulletFontPt : pl.fontPt;
                         PdfColor bCol = !pl.bulletColor.IsNone() ? PdfCanvas.ColorFromArgb(pl.bulletColor, shapeInk) : shapeInk;
-                        canvas.DrawTextRunJustified(x + padX + (double)colIdx * colStep + pl.bulletX, y + padY + vOff + colY + asc,
+                        int drawColB = tb.rtlCol ? (colCnt - 1 - colIdx) : colIdx;
+                        canvas.DrawTextRunJustified(x + padX + (double)drawColB * colStep + pl.bulletX, y + padY + vOff + colY + asc,
                             pl.bulletPrefix, bPt, bCol, false, false, false, false, 0.0);
                     }
                     colY = colY + pl.lineAdv;
@@ -791,7 +792,8 @@ public static class PptxPdfExporter {
                             colY = colY + pre;
                         }
                         LayoutLine ln = pl.lines[li];
-                        PptxPdfExporter.DrawParaLine(canvas, x + padX + (double)colIdx * colStep, y + padY + vOff + colY + asc,
+                        int drawCol = tb.rtlCol ? (colCnt - 1 - colIdx) : colIdx;
+                        PptxPdfExporter.DrawParaLine(canvas, x + padX + (double)drawCol * colStep, y + padY + vOff + colY + asc,
                             ln, pl, shapeInk, li == 0);
                         colY = colY + pl.lineAdv;
                     }

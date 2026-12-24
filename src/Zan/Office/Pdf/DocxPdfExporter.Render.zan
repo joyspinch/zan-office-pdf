@@ -1595,6 +1595,13 @@ public static partial class DocxPdfExporter {
                 effCharExtra = effCharExtra + Units.PointsFromTwips(rf.charSpacingTwips);
             }
             double xStart = curX;
+            if (rf.shadow == DocTriState.On) {
+                double shOff = szPt * 0.06;
+                if (shOff < 0.6) { shOff = 0.6; }
+                if (shOff > 2.0) { shOff = 2.0; }
+                canvas.DrawTextRunJustifiedTabbedEx(curX + shOff, runBaseY + shOff, slice, szPt,
+                    PdfColor.FromRgb(176, 176, 176), bold, italic, false, false, ln.spaceExtra, effCharExtra, effFont, rf.eastAsia, lineOriginX + shOff, 0.0);
+            }
             curX = canvas.DrawTextRunJustifiedTabbedEx(curX, runBaseY, slice, szPt,
                 ink, bold, italic, under && !customUnder, strike, ln.spaceExtra, effCharExtra, effFont, rf.eastAsia, lineOriginX, 0.0);
             if (customUnder && curX > xStart) {
