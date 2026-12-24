@@ -195,6 +195,10 @@ public static class PptxPdfExporter {
     }
 
     public static byte[] ExportToBytesRange(Presentation pres, bool includeNotes, int fromPage1, int toPage1, out PdfExportResult result) {
+        return PptxPdfExporter.ExportToBytesRangeEx(pres, includeNotes, false, fromPage1, toPage1, out result);
+    }
+
+    public static byte[] ExportToBytesRangeEx(Presentation pres, bool includeNotes, bool includeHidden, int fromPage1, int toPage1, out PdfExportResult result) {
         if (pres == null) {
             result = PdfExportResult.Fail("演示文稿为空");
             return new byte[0];
@@ -214,8 +218,16 @@ public static class PptxPdfExporter {
                 PptxPdfExporter.RenderNotesBand(canvas, 0, slideW, slideH, notesBandH, "");
             }
         } else {
+            int visibleCount = 0;
+            if (!includeHidden) {
+                for (int vi = 0; vi < pres.slides.Count; vi = vi + 1) {
+                    if (pres.slides[vi] == null || !pres.slides[vi].hidden) { visibleCount = visibleCount + 1; }
+                }
+            }
+            bool skipHidden = !includeHidden && visibleCount > 0;
             for (int i = 0; i < pres.slides.Count; i = i + 1) {
                 Slide slide = pres.slides[i];
+                if (skipHidden && slide != null && slide.hidden) { continue; }
                 canvas.AddPage(slideW, pageH);
                 string bmLabel = PptxPdfExporter.SlideBookmarkTitle(slide, i);
                 canvas.AddBookmark(bmLabel, canvas.PageCount() - 1, 0.0, 0);
