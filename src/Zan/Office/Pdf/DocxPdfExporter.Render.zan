@@ -565,6 +565,10 @@ public static partial class DocxPdfExporter {
             if (cl.hasLeftB) { canvas.DrawLine(rx, rowY, rx, rowY + drawH, cl.leftCol, cl.leftPt, cl.leftDash); }
             if (cl.hasRightB) { canvas.DrawLine(rx + cl.w, rowY, rx + cl.w, rowY + drawH, cl.rightCol, cl.rightPt, cl.rightDash); }
             canvas.PushClip(rx + 1.0, rowY + 1.0, cl.w - 2.0, drawH - 2.0);
+            double cPadL = cl.padL >= 0.0 ? cl.padL : padX;
+            double cPadR = cl.padR >= 0.0 ? cl.padR : padX;
+            double textW = cl.w - cPadL - cPadR;
+            if (textW < 4.0) { textW = 4.0; }
             double extraV = drawH - cl.totalHeight;
             double vOff = 0.0;
             if (extraV > 0.5) {
@@ -579,14 +583,14 @@ public static partial class DocxPdfExporter {
                 double py = rowY + cl.topInset + vOff + cl.paraOffsets[pi];
                 double asc = dPt * 0.85;
                 for (int li = 0; li < plines.Count; li = li + 1) {
-                    DocxPdfExporter.DrawLayoutLine(canvas, rx + padX, py + asc,
-                        plines[li], pseg, dPt, false, cl.w - padX * 2.0, curPIdxT + 1, totalPages, "", dateStr, timeStr);
+                    DocxPdfExporter.DrawLayoutLine(canvas, rx + cPadL, py + asc,
+                        plines[li], pseg, dPt, false, textW, curPIdxT + 1, totalPages, "", dateStr, timeStr);
                     py = py + adv;
                 }
             }
             for (int imi = 0; imi < cl.cellImages.Count; imi = imi + 1) {
                 DocPdfCellImage cimg = cl.cellImages[imi];
-                double ix = rx + padX + cimg.relX;
+                double ix = rx + cPadL + cimg.relX;
                 double iy = rowY + cl.topInset + vOff + cimg.relY;
                 bool drawn = false;
                 if (cimg.asset != null && cimg.asset.data != null && cimg.asset.data.Length > 0) {
@@ -607,7 +611,7 @@ public static partial class DocxPdfExporter {
                 for (int nri = 0; nri < nt.rows.Count; nri = nri + 1) {
                     double nrH = nt.rowHs[nri];
                     DocxPdfExporter.PaintPdfTableRow(canvas, nt.rows[nri], nrH,
-                        rx + padX, ny, nt.padX, totalPages, dateStr, timeStr, nestedArena);
+                        rx + cPadL, ny, nt.padX, totalPages, dateStr, timeStr, nestedArena);
                     ny = ny + nrH;
                 }
             }
@@ -675,6 +679,8 @@ public static partial class DocxPdfExporter {
         double padX = subTbl.cellMarginX > 0 ? Units.PointsFromTwips(subTbl.cellMarginX) : 3.0;
         if (padX < 1.5) { padX = 1.5; }
         if (padX > 10.0) { padX = 10.0; }
+        double padR = subTbl.cellMarginRight >= 0 ? Units.PointsFromTwips(subTbl.cellMarginRight) : padX;
+        if (padR > 10.0) { padR = 10.0; }
 
         DocPdfCellNestedTable res = new DocPdfCellNestedTable(padX);
         DocPdfCellLayout[] vRoots = new DocPdfCellLayout[colCount];
@@ -720,7 +726,13 @@ public static partial class DocxPdfExporter {
                 DocxPdfExporter.ResolvePdfEdge(tc.borders != null ? tc.borders.left : null, tblLeft, out cl.hasLeftB, out cl.leftCol, out cl.leftPt, out cl.leftDash);
                 DocxPdfExporter.ResolvePdfEdge(tc.borders != null ? tc.borders.right : null, tblRight, out cl.hasRightB, out cl.rightCol, out cl.rightPt, out cl.rightDash);
 
-                double innerW = cw - padX * 2.0;
+                double cPadL = tc.marginLeft >= 0 ? Units.PointsFromTwips(tc.marginLeft) : padX;
+                double cPadR = tc.marginRight >= 0 ? Units.PointsFromTwips(tc.marginRight) : padR;
+                if (cPadL > 10.0) { cPadL = 10.0; }
+                if (cPadR > 10.0) { cPadR = 10.0; }
+                cl.padL = cPadL;
+                cl.padR = cPadR;
+                double innerW = cw - cPadL - cPadR;
                 if (innerW < 4.0) { innerW = 4.0; }
                 double cellH = DocxPdfExporter.MeasureCellWithCond(doc, tc, cl, innerW, padding, tblTop, tblBot,
                     condRun, maxImgH, depth, dateStr, timeStr, nestedArena);
@@ -1014,6 +1026,7 @@ public static partial class DocxPdfExporter {
         }
 
         double padX = tbl.cellMarginX > 0 ? Units.PointsFromTwips(tbl.cellMarginX) : 4.0;
+        double padR = tbl.cellMarginRight >= 0 ? Units.PointsFromTwips(tbl.cellMarginRight) : padX;
         int rowCount = tbl.rows.Count;
         int headerEnd = 0;
         while (headerEnd < rowCount && tbl.rows[headerEnd].isHeader) { headerEnd = headerEnd + 1; }
@@ -1086,7 +1099,11 @@ public static partial class DocxPdfExporter {
                 DocxPdfExporter.ResolvePdfEdge(tc.borders != null ? tc.borders.left : null, tblLeft, out cl.hasLeftB, out cl.leftCol, out cl.leftPt, out cl.leftDash);
                 DocxPdfExporter.ResolvePdfEdge(tc.borders != null ? tc.borders.right : null, tblRight, out cl.hasRightB, out cl.rightCol, out cl.rightPt, out cl.rightDash);
 
-                double innerW = cw - padX * 2.0;
+                double cPadL = tc.marginLeft >= 0 ? Units.PointsFromTwips(tc.marginLeft) : padX;
+                double cPadR = tc.marginRight >= 0 ? Units.PointsFromTwips(tc.marginRight) : padR;
+                cl.padL = cPadL;
+                cl.padR = cPadR;
+                double innerW = cw - cPadL - cPadR;
                 if (innerW < 4.0) { innerW = 4.0; }
 
                 double cellH = DocxPdfExporter.MeasureCellWithCond(doc, tc, cl, innerW, padding, tblTop, tblBot,
