@@ -32,7 +32,7 @@ public static partial class DocxPdfExporter {
         double pageH = ps != null && ps.pageH > 0 ? Units.PointsFromTwips(ps.pageH) : a4.Height;
         if (pageW < 144.0) { pageW = a4.Width; }
         if (pageH < 144.0) { pageH = a4.Height; }
-        double mLeft = ps != null ? Units.PointsFromTwips(ps.marginLeft) : 72.0;
+        double mLeft = ps != null ? Units.PointsFromTwips(ps.marginLeft + (ps.gutter > 0 ? ps.gutter : 0)) : 72.0;
         double mRight = ps != null ? Units.PointsFromTwips(ps.marginRight) : 72.0;
         double mTop = ps != null ? Units.PointsFromTwips(ps.marginTop) : 72.0;
         double mBottom = ps != null ? Units.PointsFromTwips(ps.marginBottom) : 72.0;
@@ -267,15 +267,17 @@ public static partial class DocxPdfExporter {
     }
 
     static void DrawPdfParaBox(PdfCanvas canvas, DocParaFormat pf, double colX, double colW,
-        double startY, double endY) {
+        double startY, double endY, double domPt) {
         if (pf == null || endY <= startY + 0.5) { return; }
         bool hasShade = !pf.shading.IsNone();
         bool hasBdr = pf.borders != null && pf.borders.AnySet();
         if (!hasShade && !hasBdr) { return; }
         double padH = 5.0;
         double padV = 3.0;
-        double leftInd = pf.indLeft > 0 ? Units.PointsFromTwips(pf.indLeft) : 0.0;
-        double rightInd = pf.indRight > 0 ? Units.PointsFromTwips(pf.indRight) : 0.0;
+        int effLeftTw = pf.EffectiveLeftTwips(domPt);
+        int effRightTw = pf.EffectiveRightTwips(domPt);
+        double leftInd = effLeftTw > 0 ? Units.PointsFromTwips(effLeftTw) : 0.0;
+        double rightInd = effRightTw > 0 ? Units.PointsFromTwips(effRightTw) : 0.0;
         double bx = colX + leftInd - padH;
         if (bx < colX) { bx = colX; }
         double bw = colW - leftInd - rightInd + padH * 2.0;
@@ -318,18 +320,20 @@ public static partial class DocxPdfExporter {
             string ov = "";
             if (tocPageOverrides.TryGetValue(paraIdx, out ov)) { tocPgOverride = ov; }
         }
-        double beforePt = DocParagraphSpacing.ExtraBefore(Units.PointsFromTwips(pf.before), flow.previousAfter);
-        double afterPt = pf.after > 0 ? Units.PointsFromTwips(pf.after) : 0.0;
-
         string listMarker = "";
         double listExtraLeft = 0.0;
         double markerDomPt = segs.Count > 0 ? DocxPdfExporter.DominantFontPt(doc, pf, segs[0].spans) : 11.0;
+        double paraLineH = markerDomPt * 1.2;
+        int effBeforeTw = pf.EffectiveBeforeTwips(paraLineH);
+        int effAfterTw = pf.EffectiveAfterTwips(paraLineH);
+        double beforePt = DocParagraphSpacing.ExtraBefore(Units.PointsFromTwips(effBeforeTw), flow.previousAfter);
+        double afterPt = effAfterTw > 0 ? Units.PointsFromTwips(effAfterTw) : 0.0;
         if (pf.numId > 0) {
             int ilvl = pf.ilvl > 0 ? pf.ilvl : 0;
             if (ilvl > 8) { ilvl = 8; }
             DocNumberingDef def = doc.FindNumbering(pf.numId);
             listMarker = DocNumberingDef.AdvanceAndFormat(listCounters, def, pf.numId, ilvl);
-            if (pf.indLeft == 0) {
+            if (pf.indLeft == 0 && pf.indLeftChars == 0) {
                 DocNumberingLevel nl = def != null ? def.GetLevel(ilvl) : null;
                 double lvlInd = (nl != null && nl.indLeft > 0)
                     ? Units.PointsFromTwips(nl.indLeft)
@@ -572,7 +576,7 @@ public static partial class DocxPdfExporter {
                     simY = simY + lineAdv;
                 }
                 if (simActive) {
-                    DocxPdfExporter.DrawPdfParaBox(canvas, pf, simColX, flow.colW, simStartY, simEndY);
+                    DocxPdfExporter.DrawPdfParaBox(canvas, pf, simColX, flow.colW, simStartY, simEndY, domPt);
                 }
             }
             for (int li = 0; li < lines.Count; li = li + 1) {

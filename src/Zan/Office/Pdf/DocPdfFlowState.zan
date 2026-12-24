@@ -524,7 +524,7 @@ class DocPdfFlowState {
         double ph = ps != null && ps.pageH > 0 ? Units.PointsFromTwips(ps.pageH) : a4.Height;
         if (pw < 144.0) { pw = a4.Width; }
         if (ph < 144.0) { ph = a4.Height; }
-        double ml = ps != null ? Units.PointsFromTwips(ps.marginLeft) : 72.0;
+        double ml = ps != null ? Units.PointsFromTwips(ps.marginLeft + (ps.gutter > 0 ? ps.gutter : 0)) : 72.0;
         double mr = ps != null ? Units.PointsFromTwips(ps.marginRight) : 72.0;
         double mt = ps != null ? Units.PointsFromTwips(ps.marginTop) : 72.0;
         double mb = ps != null ? Units.PointsFromTwips(ps.marginBottom) : 72.0;

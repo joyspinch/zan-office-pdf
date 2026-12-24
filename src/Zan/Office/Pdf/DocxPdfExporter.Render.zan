@@ -816,8 +816,11 @@ public static partial class DocxPdfExporter {
                 if (!(cb is DocParagraph)) { continue; }
                 DocParagraph cp = (DocParagraph)cb;
                 DocParaFormat pf = DocStyles.EffectivePara(doc.styles, cp.paraFormat.styleId, cp.paraFormat);
-                cellH += DocParagraphSpacing.ExtraBefore(Units.PointsFromTwips(pf.before), lastAfter);
                 List<DocPdfParaSegment> segments = DocxPdfExporter.BuildSegmentsWithCond(doc, cp, pf, condRun, dateStr, timeStr);
+                double cellLineH = (segments.Count > 0 ? DocxPdfExporter.DominantFontPt(doc, pf, segments[0].spans) : 11.0) * 1.2;
+                int cellBeforeTw = pf.EffectiveBeforeTwips(cellLineH);
+                int cellAfterTw = pf.EffectiveAfterTwips(cellLineH);
+                cellH += DocParagraphSpacing.ExtraBefore(Units.PointsFromTwips(cellBeforeTw), lastAfter);
                 for (int si = 0; si < segments.Count; si++) {
                     DocPdfParaSegment seg = segments[si];
                     if (si > 0 && seg.text.Length == 0 && seg.spans.Count == 0) { continue; }
@@ -834,7 +837,7 @@ public static partial class DocxPdfExporter {
                     cellH += (lines.Count > 0 ? lines.Count : 1) * adv;
                 }
                 cellH = DocxPdfExporter.CollectCellParaImages(doc, cp, pf, innerW, maxImgH, padding, cl, cellH);
-                lastAfter = pf.after > 0 ? Units.PointsFromTwips(pf.after) : 0.0;
+                lastAfter = cellAfterTw > 0 ? Units.PointsFromTwips(cellAfterTw) : 0.0;
                 cellH += lastAfter;
             }
         }
@@ -1649,12 +1652,16 @@ public static partial class DocxPdfExporter {
         else if (pf.jc == "right" || pf.jc == "end") { st.align = HAlign.Right; }
         else if (pf.jc == "both") { st.align = HAlign.Justify; }
         else { st.align = HAlign.Left; }
-        st.leftIndent = pf.indLeft > 0 ? Units.PointsFromTwips(pf.indLeft) : 0.0;
-        st.rightIndent = pf.indRight > 0 ? Units.PointsFromTwips(pf.indRight) : 0.0;
-        if (pf.hanging > 0) {
-            st.firstLineIndent = 0.0 - Units.PointsFromTwips(pf.hanging);
-        } else if (pf.firstLine > 0) {
-            st.firstLineIndent = Units.PointsFromTwips(pf.firstLine);
+        int effLeftTw = pf.EffectiveLeftTwips(domPt);
+        int effRightTw = pf.EffectiveRightTwips(domPt);
+        int effHangTw = pf.EffectiveHangingTwips(domPt);
+        int effFirstTw = pf.EffectiveFirstLineTwips(domPt);
+        st.leftIndent = effLeftTw > 0 ? Units.PointsFromTwips(effLeftTw) : 0.0;
+        st.rightIndent = effRightTw > 0 ? Units.PointsFromTwips(effRightTw) : 0.0;
+        if (effHangTw > 0) {
+            st.firstLineIndent = 0.0 - Units.PointsFromTwips(effHangTw);
+        } else if (effFirstTw > 0) {
+            st.firstLineIndent = Units.PointsFromTwips(effFirstTw);
         }
         st.lineSpacing = DocParagraphSpacing.LineMultiplier(pf);
         if (pf.pageBreakBefore == DocTriState.On) { st.pageBreakBefore = true; }

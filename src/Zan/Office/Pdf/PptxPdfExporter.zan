@@ -33,6 +33,9 @@ class PptPdfParaLayout {
     public string bulletPrefix;
     public double bulletX;
     public double bulletW;
+    public double bulletFontPt;
+    public Argb bulletColor;
+    public string bulletFont;
     public string algn;
 
     public PptPdfParaLayout(string text, double fontPt, double lineAdv) {
@@ -45,6 +48,9 @@ class PptPdfParaLayout {
         this.bulletPrefix = "";
         this.bulletX = 0.0;
         this.bulletW = 0.0;
+        this.bulletFontPt = fontPt;
+        this.bulletColor = Argb.None();
+        this.bulletFont = "";
         this.algn = "";
     }
 }
@@ -535,8 +541,10 @@ public static class PptxPdfExporter {
                 double asc = pl.fontPt * 0.85;
                 if (pl.lines.Count == 0) {
                     if (pl.bulletPrefix != "") {
+                        double bPt = pl.bulletFontPt > 0.0 ? pl.bulletFontPt : pl.fontPt;
+                        PdfColor bCol = !pl.bulletColor.IsNone() ? PdfCanvas.ColorFromArgb(pl.bulletColor, shapeInk) : shapeInk;
                         canvas.DrawTextRunJustified(x + padX + pl.bulletX, curY + asc,
-                            pl.bulletPrefix, pl.fontPt, shapeInk, false, false, false, false, 0.0);
+                            pl.bulletPrefix, bPt, bCol, false, false, false, false, 0.0);
                     }
                     curY = curY + pl.lineAdv;
                 } else {
@@ -715,8 +723,10 @@ public static class PptxPdfExporter {
                         double asc = pl.tableAscent;
                         if (pl.lines.Count == 0) {
                             if (pl.bulletPrefix != "") {
+                                double bPt = pl.bulletFontPt > 0.0 ? pl.bulletFontPt : pl.fontPt;
+                                PdfColor bCol = !pl.bulletColor.IsNone() ? PdfCanvas.ColorFromArgb(pl.bulletColor, cellInk) : cellInk;
                                 canvas.DrawTextRunJustified(cx + padL + pl.bulletX, textY + asc,
-                                    pl.bulletPrefix, pl.fontPt, cellInk, isHdr, false, false, false, 0.0);
+                                    pl.bulletPrefix, bPt, bCol, isHdr, false, false, false, 0.0);
                             }
                             textY = textY + pl.lineAdv;
                         } else {
@@ -1261,15 +1271,26 @@ public static class PptxPdfExporter {
         double indentPt = Units.PointsFromEmu(p.paraFormat.indent);
         double bulletX = 0.0;
         double bulletW = 0.0;
+        double bulletPt = domPt;
+        if (p.paraFormat.buSzPts > 0) {
+            bulletPt = (p.paraFormat.buSzPts / 100.0) * fontScale;
+        } else if (p.paraFormat.buSzPct > 0) {
+            bulletPt = domPt * (p.paraFormat.buSzPct / 100000.0);
+        }
+        if (bulletPt < 4.0) { bulletPt = 4.0; }
+        string bFont = p.paraFormat.buFont == null ? "" : p.paraFormat.buFont;
         string bp = bulletPrefix == null ? "" : bulletPrefix;
         if (bp != "") {
+            PdfFontMetrics bfm = (Math.Abs(bulletPt - domPt) > 0.05 || bFont.Length > 0)
+                ? new PdfFontMetrics(bulletPt, domBold, bFont.Length > 0 ? bFont : domLat, domEa)
+                : fm;
             string bWithSp = bp + " ";
             int bi = 0;
             int[] cp = new int[1];
             while (bi < bWithSp.Length) {
                 int used = Encoding.DecodeCodePoint(bWithSp, bi, cp);
                 if (used <= 0) { break; }
-                bulletW = bulletW + fm.AdvanceOf(cp[0]);
+                bulletW = bulletW + bfm.AdvanceOf(cp[0]);
                 bi = bi + used;
             }
             bulletX = marLPt + indentPt;
@@ -1295,6 +1316,9 @@ public static class PptxPdfExporter {
         pl.bulletPrefix = bp;
         pl.bulletX = bulletX;
         pl.bulletW = bulletW;
+        pl.bulletFontPt = bulletPt;
+        pl.bulletColor = p.paraFormat.EffectiveBuColor();
+        pl.bulletFont = bFont;
         pl.algn = algn == null ? "" : algn;
         List<TextMetricSpan> mspans = null;
         if (spans.Count > 1) {
@@ -1333,10 +1357,13 @@ public static class PptxPdfExporter {
                 if (bx < boxX) { bx = boxX; }
             }
             PdfColor bInk = defaultInk;
-            if (pl.spans.Count > 0) {
+            if (!pl.bulletColor.IsNone()) {
+                bInk = PdfCanvas.ColorFromArgb(pl.bulletColor, defaultInk);
+            } else if (pl.spans.Count > 0) {
                 bInk = PdfCanvas.ColorFromArgb(pl.spans[0].fmt.EffectiveColor(), defaultInk);
             }
-            canvas.DrawTextRunJustified(bx, baseY, pl.bulletPrefix, pl.fontPt,
+            double bPt = pl.bulletFontPt > 0.0 ? pl.bulletFontPt : pl.fontPt;
+            canvas.DrawTextRunJustified(bx, baseY, pl.bulletPrefix, bPt,
                 bInk, false, false, false, false, 0.0);
         }
         if (ln.text == null || ln.text == "" || pl.spans.Count == 0) {
