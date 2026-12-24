@@ -318,12 +318,24 @@ public static partial class DocxPdfExporter {
             if (hdrRaw != null && hdrRaw.Length > 0) {
                 string ht = DocxPdfExporter.EvalFieldTokens(hdrRaw, pi + 1, total, dateStr, timeStr);
                 double hy = pMT > 22.0 ? (pMT - 16.0) : 14.0;
+                if (doc.page != null && doc.page.headerDist > 0) {
+                    double hd = Units.PointsFromTwips(doc.page.headerDist) + 9.0;
+                    if (hd < 12.0) { hd = 12.0; }
+                    if (pMT > 18.0 && hd > pMT - 8.0) { hd = pMT - 8.0; }
+                    hy = hd;
+                }
                 DocxPdfExporter.DrawPdfZoneText(canvas, pML, hy, pCW, ht, 9.0, metaInk);
                 canvas.DrawLine(pML, hy + 5.0, pML + pCW, hy + 5.0, ruleCol, 0.5, false);
             }
             if (ftrRaw != null && ftrRaw.Length > 0) {
                 string ft = DocxPdfExporter.EvalFieldTokens(ftrRaw, pi + 1, total, dateStr, timeStr);
                 double fy = pH - (pMB > 22.0 ? (pMB - 16.0) : 14.0);
+                if (doc.page != null && doc.page.footerDist > 0) {
+                    double fd = Units.PointsFromTwips(doc.page.footerDist);
+                    if (fd < 12.0) { fd = 12.0; }
+                    if (pMB > 18.0 && fd > pMB - 10.0) { fd = pMB - 10.0; }
+                    fy = pH - fd;
+                }
                 canvas.DrawLine(pML, fy - 11.0, pML + pCW, fy - 11.0, ruleCol, 0.5, false);
                 DocxPdfExporter.DrawPdfZoneText(canvas, pML, fy, pCW, ft, 9.0, metaInk);
             }
@@ -646,6 +658,8 @@ public static partial class DocxPdfExporter {
 
         DocPdfCellNestedTable res = new DocPdfCellNestedTable(padX);
         DocPdfCellLayout[] vRoots = new DocPdfCellLayout[colCount];
+        DocBorderSet effSubBorders = DocStyles.EffectiveTableBorders(doc != null ? doc.styles : null, subTbl);
+        Argb effSubShading = DocStyles.EffectiveTableShading(doc != null ? doc.styles : null, subTbl);
         for (int ri = 0; ri < subTbl.rows.Count; ri = ri + 1) {
             DocTableRow row = subTbl.rows[ri];
             double rowTop = Units.PointsFromTwips(subTbl.RowMargin(row, false));
@@ -662,14 +676,25 @@ public static partial class DocxPdfExporter {
                 double cw = 0.0;
                 for (int s = 0; s < span; s = s + 1) { cw = cw + colW[gCol + s]; }
                 DocPdfCellLayout cl = new DocPdfCellLayout(gCol, colOff[gCol], cw);
-                cl.shading = !tc.shading.IsNone() ? tc.shading : subTbl.shading;
+                DocBorderSet condBorders = null;
+                Argb condShading = Argb.None();
+                DocRunFormat condRun = null;
+                DocStyles.EffectiveTableCellStyle(doc != null ? doc.styles : null, subTbl,
+                    ri, subTbl.rows.Count, gCol, colCount, out condBorders, out condShading, out condRun);
+                cl.shading = !tc.shading.IsNone() ? tc.shading : (!condShading.IsNone() ? condShading : effSubShading);
                 cl.vAlign = tc.vAlign;
                 bool isFirstCol = gCol == 0;
                 bool isLastCol = gCol + span >= colCount;
-                DocBorderEdge tblTop = subTbl.borders != null ? (ri == 0 ? subTbl.borders.top : subTbl.borders.insideH) : null;
-                DocBorderEdge tblBot = subTbl.borders != null ? (ri == subTbl.rows.Count - 1 ? subTbl.borders.bottom : subTbl.borders.insideH) : null;
-                DocBorderEdge tblLeft = subTbl.borders != null ? (isFirstCol ? subTbl.borders.left : subTbl.borders.insideV) : null;
-                DocBorderEdge tblRight = subTbl.borders != null ? (isLastCol ? subTbl.borders.right : subTbl.borders.insideV) : null;
+                DocBorderEdge tblTop = effSubBorders != null ? (ri == 0 ? effSubBorders.top : effSubBorders.insideH) : null;
+                DocBorderEdge tblBot = effSubBorders != null ? (ri == subTbl.rows.Count - 1 ? effSubBorders.bottom : effSubBorders.insideH) : null;
+                DocBorderEdge tblLeft = effSubBorders != null ? (isFirstCol ? effSubBorders.left : effSubBorders.insideV) : null;
+                DocBorderEdge tblRight = effSubBorders != null ? (isLastCol ? effSubBorders.right : effSubBorders.insideV) : null;
+                if (condBorders != null) {
+                    if (condBorders.top != null && condBorders.top.IsSet()) { tblTop = condBorders.top; }
+                    if (condBorders.bottom != null && condBorders.bottom.IsSet()) { tblBot = condBorders.bottom; }
+                    if (condBorders.left != null && condBorders.left.IsSet()) { tblLeft = condBorders.left; }
+                    if (condBorders.right != null && condBorders.right.IsSet()) { tblRight = condBorders.right; }
+                }
                 DocxPdfExporter.ResolvePdfEdge(tc.borders != null ? tc.borders.top : null, tblTop, out cl.hasTopB, out cl.topCol, out cl.topPt, out cl.topDash);
                 DocxPdfExporter.ResolvePdfEdge(tc.borders != null ? tc.borders.bottom : null, tblBot, out cl.hasBotB, out cl.botCol, out cl.botPt, out cl.botDash);
                 DocxPdfExporter.ResolvePdfEdge(tc.borders != null ? tc.borders.left : null, tblLeft, out cl.hasLeftB, out cl.leftCol, out cl.leftPt, out cl.leftDash);
@@ -677,8 +702,8 @@ public static partial class DocxPdfExporter {
 
                 double innerW = cw - padX * 2.0;
                 if (innerW < 4.0) { innerW = 4.0; }
-                double cellH = DocxPdfExporter.MeasureCell(doc, tc, cl, innerW, padding, tblTop, tblBot,
-                    maxImgH, depth, dateStr, timeStr, nestedArena);
+                double cellH = DocxPdfExporter.MeasureCellWithCond(doc, tc, cl, innerW, padding, tblTop, tblBot,
+                    condRun, maxImgH, depth, dateStr, timeStr, nestedArena);
                 cl.topInset = rowTop;
                 cl.totalHeight = cellH;
                 cl.contentHeight = cellH - padding;
@@ -761,6 +786,13 @@ public static partial class DocxPdfExporter {
     static double MeasureCell(DocDocument doc, DocTableCell tc, DocPdfCellLayout cl, double innerW,
         double padding, DocBorderEdge tblTop, DocBorderEdge tblBot, double maxImgH, int depth,
         string dateStr, string timeStr, List<DocPdfCellNestedTable> nestedArena) {
+        return DocxPdfExporter.MeasureCellWithCond(doc, tc, cl, innerW, padding, tblTop, tblBot,
+            null, maxImgH, depth, dateStr, timeStr, nestedArena);
+    }
+
+    static double MeasureCellWithCond(DocDocument doc, DocTableCell tc, DocPdfCellLayout cl, double innerW,
+        double padding, DocBorderEdge tblTop, DocBorderEdge tblBot, DocRunFormat condRun, double maxImgH, int depth,
+        string dateStr, string timeStr, List<DocPdfCellNestedTable> nestedArena) {
         DocBorderEdge upper = tc.borders != null && tc.borders.top.IsSet() ? tc.borders.top : tblTop;
         DocBorderEdge lower = tc.borders != null && tc.borders.bottom.IsSet() ? tc.borders.bottom : tblBot;
         double cellH = padding + DocParagraphSpacing.HalfBorderTwips(upper) / 20.0;
@@ -785,12 +817,12 @@ public static partial class DocxPdfExporter {
                 DocParagraph cp = (DocParagraph)cb;
                 DocParaFormat pf = DocStyles.EffectivePara(doc.styles, cp.paraFormat.styleId, cp.paraFormat);
                 cellH += DocParagraphSpacing.ExtraBefore(Units.PointsFromTwips(pf.before), lastAfter);
-                List<DocPdfParaSegment> segments = DocxPdfExporter.BuildSegments(doc, cp, pf, dateStr, timeStr);
+                List<DocPdfParaSegment> segments = DocxPdfExporter.BuildSegmentsWithCond(doc, cp, pf, condRun, dateStr, timeStr);
                 for (int si = 0; si < segments.Count; si++) {
                     DocPdfParaSegment seg = segments[si];
                     if (si > 0 && seg.text.Length == 0 && seg.spans.Count == 0) { continue; }
                     double pt = 11.0;
-                    PdfFontMetrics fm = DocxPdfExporter.DominantFontMetrics(doc, pf.styleId, seg.spans, out pt);
+                    PdfFontMetrics fm = DocxPdfExporter.DominantFontMetrics(doc, pf, seg.spans, out pt);
                     ParagraphStyle style = DocxPdfExporter.BuildParaStyle(pf, pt);
                     List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(seg.text, fm, style, innerW);
                     double adv = DocxPdfExporter.LineAdvanceOf(pf, fm, style, seg.text);
@@ -968,6 +1000,8 @@ public static partial class DocxPdfExporter {
         double[] vMergeRemain = new double[colCount];
         DocPdfCellLayout[] lastRowCells = new DocPdfCellLayout[colCount];
         DocPdfCellLayout[] hdrVMergeRoots = new DocPdfCellLayout[colCount];
+        DocBorderSet effTblBorders = DocStyles.EffectiveTableBorders(doc != null ? doc.styles : null, tbl);
+        Argb effTblShading = DocStyles.EffectiveTableShading(doc != null ? doc.styles : null, tbl);
 
         for (int ri = 0; ri < rowCount; ri = ri + 1) {
             DocTableRow row = tbl.rows[ri];
@@ -1001,13 +1035,25 @@ public static partial class DocxPdfExporter {
                 colCursor = colCursor + span;
 
                 DocPdfCellLayout cl = new DocPdfCellLayout(ci, cx, cw);
+                DocBorderSet condBorders = null;
+                Argb condShading = Argb.None();
+                DocRunFormat condRun = null;
+                DocStyles.EffectiveTableCellStyle(doc != null ? doc.styles : null, tbl,
+                    ri, rowCount, gCol, colCount, out condBorders, out condShading, out condRun);
                 if (!tc.shading.IsNone()) { cl.shading = tc.shading; }
-                else { cl.shading = tbl.shading; }
+                else if (!condShading.IsNone()) { cl.shading = condShading; }
+                else { cl.shading = effTblShading; }
                 cl.vAlign = tc.vAlign;
-                DocBorderEdge tblTop = tbl.borders != null ? (ri == 0 ? tbl.borders.top : tbl.borders.insideH) : null;
-                DocBorderEdge tblBot = tbl.borders != null ? (ri == rowCount - 1 ? tbl.borders.bottom : tbl.borders.insideH) : null;
-                DocBorderEdge tblLeft = tbl.borders != null ? (isFirstCol ? tbl.borders.left : tbl.borders.insideV) : null;
-                DocBorderEdge tblRight = tbl.borders != null ? (isLastCol ? tbl.borders.right : tbl.borders.insideV) : null;
+                DocBorderEdge tblTop = effTblBorders != null ? (ri == 0 ? effTblBorders.top : effTblBorders.insideH) : null;
+                DocBorderEdge tblBot = effTblBorders != null ? (ri == rowCount - 1 ? effTblBorders.bottom : effTblBorders.insideH) : null;
+                DocBorderEdge tblLeft = effTblBorders != null ? (isFirstCol ? effTblBorders.left : effTblBorders.insideV) : null;
+                DocBorderEdge tblRight = effTblBorders != null ? (isLastCol ? effTblBorders.right : effTblBorders.insideV) : null;
+                if (condBorders != null) {
+                    if (condBorders.top != null && condBorders.top.IsSet()) { tblTop = condBorders.top; }
+                    if (condBorders.bottom != null && condBorders.bottom.IsSet()) { tblBot = condBorders.bottom; }
+                    if (condBorders.left != null && condBorders.left.IsSet()) { tblLeft = condBorders.left; }
+                    if (condBorders.right != null && condBorders.right.IsSet()) { tblRight = condBorders.right; }
+                }
                 DocxPdfExporter.ResolvePdfEdge(tc.borders != null ? tc.borders.top : null, tblTop, out cl.hasTopB, out cl.topCol, out cl.topPt, out cl.topDash);
                 DocxPdfExporter.ResolvePdfEdge(tc.borders != null ? tc.borders.bottom : null, tblBot, out cl.hasBotB, out cl.botCol, out cl.botPt, out cl.botDash);
                 DocxPdfExporter.ResolvePdfEdge(tc.borders != null ? tc.borders.left : null, tblLeft, out cl.hasLeftB, out cl.leftCol, out cl.leftPt, out cl.leftDash);
@@ -1016,8 +1062,8 @@ public static partial class DocxPdfExporter {
                 double innerW = cw - padX * 2.0;
                 if (innerW < 4.0) { innerW = 4.0; }
 
-                double cellH = DocxPdfExporter.MeasureCell(doc, tc, cl, innerW, padding, tblTop, tblBot,
-                    flow.contentBottom - flow.mTop - padding, 0, dateStr, timeStr, nestedArena);
+                double cellH = DocxPdfExporter.MeasureCellWithCond(doc, tc, cl, innerW, padding, tblTop, tblBot,
+                    condRun, flow.contentBottom - flow.mTop - padding, 0, dateStr, timeStr, nestedArena);
                 cl.topInset = rowTop;
                 cl.totalHeight = cellH;
                 cl.contentHeight = cellH - padding;
@@ -1325,7 +1371,7 @@ public static partial class DocxPdfExporter {
         }
         double curX = lineOriginX;
         PdfColor defInk = PdfColor.FromRgb(30, 30, 30);
-        canvas.SetActiveTabStops(seg.tabStops);
+        canvas.SetActiveTabStopsEx(seg.tabStops, seg.tabStopAligns, seg.tabStopLeaders);
         for (int i = 0; i < seg.spans.Count; i = i + 1) {
             DocPdfRunSpan sp = seg.spans[i];
             int os = sp.byteStart > lineStart ? sp.byteStart : lineStart;
@@ -1384,6 +1430,11 @@ public static partial class DocxPdfExporter {
 
     static List<DocPdfParaSegment> BuildSegments(DocDocument doc, DocParagraph p, DocParaFormat pf,
         string dateStr, string timeStr) {
+        return DocxPdfExporter.BuildSegmentsWithCond(doc, p, pf, null, dateStr, timeStr);
+    }
+
+    static List<DocPdfParaSegment> BuildSegmentsWithCond(DocDocument doc, DocParagraph p, DocParaFormat pf,
+        DocRunFormat condRun, string dateStr, string timeStr) {
         List<DocPdfParaSegment> res = new List<DocPdfParaSegment>();
         HAlign segAlign = HAlign.Left;
         if (pf != null) {
@@ -1393,15 +1444,23 @@ public static partial class DocxPdfExporter {
         }
         bool firstPb = pf.pageBreakBefore == DocTriState.On;
         List<double> segTabs = null;
+        List<string> segAligns = null;
+        List<string> segLeaders = null;
         if (pf != null && pf.tabStopsTwips != null && pf.tabStopsTwips.Count > 0) {
             segTabs = new List<double>();
+            segAligns = new List<string>();
+            segLeaders = new List<string>();
             for (int ti = 0; ti < pf.tabStopsTwips.Count; ti = ti + 1) {
                 segTabs.Add(Units.PointsFromTwips(pf.tabStopsTwips[ti]));
+                segAligns.Add(pf.TabStopAlignAt(ti));
+                segLeaders.Add(pf.TabStopLeaderAt(ti));
             }
         }
         DocPdfParaSegment cur = new DocPdfParaSegment(firstPb);
         cur.align = segAlign;
         cur.tabStops = segTabs;
+        cur.tabStopAligns = segAligns;
+        cur.tabStopLeaders = segLeaders;
         StringBuilder sb = new StringBuilder();
         int bytePos = 0;
 
@@ -1411,7 +1470,12 @@ public static partial class DocxPdfExporter {
             bool isLink = (r.hyperlinkUrl != null && r.hyperlinkUrl != "")
                 || (r.hyperlinkAnchor != null && r.hyperlinkAnchor != "");
             string linkUrl = r.hyperlinkUrl == null ? "" : r.hyperlinkUrl;
-            DocRunFormat eff = DocStyles.EffectiveRun(doc.styles, pf.styleId, r.runFormat);
+            DocRunFormat eff = condRun != null
+                ? DocStyles.EffectiveRun(doc.styles, pf.styleId, condRun)
+                : DocStyles.EffectiveRun(doc.styles, pf.styleId, r.runFormat);
+            if (condRun != null && r.runFormat != null) {
+                eff.ApplyOver(r.runFormat);
+            }
             if (r.brType == DocBreakKind.Page) {
                 if (sb.Length > 0 || cur.spans.Count > 0) {
                     cur.text = sb.ToString();
@@ -1419,6 +1483,8 @@ public static partial class DocxPdfExporter {
                     cur = new DocPdfParaSegment(true);
                     cur.align = segAlign;
                     cur.tabStops = segTabs;
+                    cur.tabStopAligns = segAligns;
+                    cur.tabStopLeaders = segLeaders;
                     sb = new StringBuilder();
                     bytePos = 0;
                 } else {
@@ -1432,6 +1498,8 @@ public static partial class DocxPdfExporter {
                     cur.colBreakBefore = true;
                     cur.align = segAlign;
                     cur.tabStops = segTabs;
+                    cur.tabStopAligns = segAligns;
+                    cur.tabStopLeaders = segLeaders;
                     sb = new StringBuilder();
                     bytePos = 0;
                 } else {
@@ -1466,6 +1534,9 @@ public static partial class DocxPdfExporter {
                     res.Add(cur);
                     cur = new DocPdfParaSegment(true);
                     cur.align = segAlign;
+                    cur.tabStops = segTabs;
+                    cur.tabStopAligns = segAligns;
+                    cur.tabStopLeaders = segLeaders;
                     sb = new StringBuilder();
                     bytePos = 0;
                     pos = nxt + 1;
@@ -1492,6 +1563,23 @@ public static partial class DocxPdfExporter {
         return 11.0;
     }
 
+    static double DominantFontPt(DocDocument doc, DocParaFormat pf, List<DocPdfRunSpan> spans) {
+        double maxPt = 0.0;
+        for (int i = 0; i < spans.Count; i = i + 1) {
+            int sz = spans[i].fmt.szHalf;
+            if (sz > 0) {
+                double pt = sz / 2.0;
+                if (pt > maxPt) { maxPt = pt; }
+            }
+        }
+        if (maxPt > 0.0) { return maxPt; }
+        string paraStyleId = pf != null ? pf.styleId : "";
+        DocRunFormat mark = pf != null ? pf.markRunFormat : null;
+        DocRunFormat baseRun = DocStyles.EffectiveRun(doc.styles, paraStyleId, mark);
+        if (baseRun.szHalf > 0) { return baseRun.szHalf / 2.0; }
+        return 11.0;
+    }
+
     // 构造与段落主字体族及粗体一致的 PdfFontMetrics，消除换行列宽与实际绘制字形度量偏差。
     static PdfFontMetrics DominantFontMetrics(DocDocument doc, string paraStyleId,
         List<DocPdfRunSpan> spans, out double domPt) {
@@ -1514,6 +1602,38 @@ public static partial class DocxPdfExporter {
         }
         if (!domSet && doc != null) {
             DocRunFormat baseRun = DocStyles.EffectiveRun(doc.styles, paraStyleId, null);
+            if (baseRun != null) {
+                domBold = baseRun.bold == DocTriState.On;
+                domLat = baseRun.fontName != null ? baseRun.fontName : "";
+                domEa = baseRun.eastAsia != null ? baseRun.eastAsia : "";
+            }
+        }
+        return new PdfFontMetrics(domPt, domBold, domLat, domEa);
+    }
+
+    static PdfFontMetrics DominantFontMetrics(DocDocument doc, DocParaFormat pf,
+        List<DocPdfRunSpan> spans, out double domPt) {
+        domPt = DocxPdfExporter.DominantFontPt(doc, pf, spans);
+        bool domBold = false;
+        string domLat = "";
+        string domEa = "";
+        bool domSet = false;
+        if (spans != null) {
+            for (int i = 0; i < spans.Count; i = i + 1) {
+                DocPdfRunSpan sp = spans[i];
+                if (sp.byteEnd > sp.byteStart && sp.fmt != null) {
+                    domSet = true;
+                    domBold = sp.fmt.bold == DocTriState.On;
+                    domLat = sp.fmt.fontName != null ? sp.fmt.fontName : "";
+                    domEa = sp.fmt.eastAsia != null ? sp.fmt.eastAsia : "";
+                    break;
+                }
+            }
+        }
+        if (!domSet && doc != null) {
+            string paraStyleId = pf != null ? pf.styleId : "";
+            DocRunFormat mark = pf != null ? pf.markRunFormat : null;
+            DocRunFormat baseRun = DocStyles.EffectiveRun(doc.styles, paraStyleId, mark);
             if (baseRun != null) {
                 domBold = baseRun.bold == DocTriState.On;
                 domLat = baseRun.fontName != null ? baseRun.fontName : "";

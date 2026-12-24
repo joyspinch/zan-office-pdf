@@ -482,10 +482,10 @@ public static class PptxPdfExporter {
                 shapeInk = PdfCanvas.ColorFromArgb(sp.resolvedTextColor, defaultInk);
             }
 
-            double lPt = PptxPdfExporter.ParseBodyInsetPt(tb.bodyPrAttrs, "lIns", 7.2);
-            double rPt = PptxPdfExporter.ParseBodyInsetPt(tb.bodyPrAttrs, "rIns", 7.2);
-            double tPt = PptxPdfExporter.ParseBodyInsetPt(tb.bodyPrAttrs, "tIns", 3.6);
-            double bPt = PptxPdfExporter.ParseBodyInsetPt(tb.bodyPrAttrs, "bIns", 3.6);
+            double lPt = tb.lIns >= 0 ? Units.PointsFromEmu(tb.lIns) : PptxPdfExporter.ParseBodyInsetPt(tb.bodyPrAttrs, "lIns", 7.2);
+            double rPt = tb.rIns >= 0 ? Units.PointsFromEmu(tb.rIns) : PptxPdfExporter.ParseBodyInsetPt(tb.bodyPrAttrs, "rIns", 7.2);
+            double tPt = tb.tIns >= 0 ? Units.PointsFromEmu(tb.tIns) : PptxPdfExporter.ParseBodyInsetPt(tb.bodyPrAttrs, "tIns", 3.6);
+            double bPt = tb.bIns >= 0 ? Units.PointsFromEmu(tb.bIns) : PptxPdfExporter.ParseBodyInsetPt(tb.bodyPrAttrs, "bIns", 3.6);
             double padX = lPt;
             double padR = rPt;
             double padY = tPt;
@@ -496,13 +496,16 @@ public static class PptxPdfExporter {
             double boxH = h - padY - padB;
             if (boxW < 4.0) { boxW = 4.0; }
             if (boxH < 4.0) { boxH = 4.0; }
-            double autoScale = PptxPdfExporter.ParseNormAutofitScale(tb.bodyPrXml);
+            double autoScale = (tb.autofitKind == 2 && tb.fontScale > 10000 && tb.fontScale <= 100000)
+                ? (tb.fontScale / 100000.0) : PptxPdfExporter.ParseNormAutofitScale(tb.bodyPrXml);
+            double lnRed = (tb.autofitKind == 2 && tb.lnSpcReduction > 0 && tb.lnSpcReduction < 100000)
+                ? (tb.lnSpcReduction / 100000.0) : 0.0;
             double curScale = autoScale;
 
             List<PptPdfParaLayout> layouts = new List<PptPdfParaLayout>();
-            double totalH = PptxPdfExporter.BuildBoxLayouts(tb, boxW, curScale, layouts);
-            bool canShrink = tb.bodyPrXml != null
-                && (tb.bodyPrXml.IndexOf("normAutofit") >= 0 || tb.bodyPrXml.IndexOf("noAutofit") < 0);
+            double totalH = PptxPdfExporter.BuildBoxLayouts(tb, boxW, curScale, lnRed, layouts);
+            bool canShrink = tb.autofitKind != 1
+                && (tb.autofitKind == 2 || tb.bodyPrXml == null || tb.bodyPrXml.IndexOf("noAutofit") < 0);
             if (canShrink && boxH > 12.0) {
                 for (int iter = 0; iter < 3 && totalH > boxH + 1.5 && curScale > 0.50; iter = iter + 1) {
                     double ratio = (boxH / totalH) * 0.96;
@@ -511,7 +514,7 @@ public static class PptxPdfExporter {
                     curScale = curScale * ratio;
                     if (curScale < 0.50) { curScale = 0.50; }
                     layouts.Clear();
-                    totalH = PptxPdfExporter.BuildBoxLayouts(tb, boxW, curScale, layouts);
+                    totalH = PptxPdfExporter.BuildBoxLayouts(tb, boxW, curScale, lnRed, layouts);
                 }
             }
 
@@ -526,8 +529,8 @@ public static class PptxPdfExporter {
             for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
                 PptPdfParaLayout pl = layouts[pi];
                 PptParagraph p = tb.paras[pi];
-                if (p.paraFormat.spcBefPts > 0 && pi > 0) {
-                    curY = curY + p.paraFormat.spcBefPts / 100.0;
+                if (pi > 0) {
+                    curY = curY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
                 }
                 double asc = pl.fontPt * 0.85;
                 if (pl.lines.Count == 0) {
@@ -544,9 +547,7 @@ public static class PptxPdfExporter {
                         curY = curY + pl.lineAdv;
                     }
                 }
-                if (p.paraFormat.spcAftPts > 0) {
-                    curY = curY + p.paraFormat.spcAftPts / 100.0;
-                }
+                curY = curY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
             }
             canvas.PopClip();
         }
@@ -690,13 +691,11 @@ public static class PptxPdfExporter {
                         pl.tableTail = pl.tableAscent - natural + PptTableLineMetrics.Advance(pl.fontPt) - pl.lineAdv;
                         layouts.Add(pl);
                         int lc = pl.lines.Count > 0 ? pl.lines.Count : 1;
-                        if (pi > 0 && p.paraFormat.spcBefPts > 0) {
-                            totalH = totalH + p.paraFormat.spcBefPts / 100.0;
+                        if (pi > 0) {
+                            totalH = totalH + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
                         }
                         totalH = totalH + lc * pl.lineAdv + pl.tableTail;
-                        if (p.paraFormat.spcAftPts > 0) {
-                            totalH = totalH + p.paraFormat.spcAftPts / 100.0;
-                        }
+                        totalH = totalH + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
                     }
 
                     VAlign va = VAlign.Top;
@@ -710,8 +709,8 @@ public static class PptxPdfExporter {
                     for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
                         PptPdfParaLayout pl = layouts[pi];
                         PptParagraph p = tc.txBody.paras[pi];
-                        if (p.paraFormat.spcBefPts > 0 && pi > 0) {
-                            textY = textY + p.paraFormat.spcBefPts / 100.0;
+                        if (pi > 0) {
+                            textY = textY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
                         }
                         double asc = pl.tableAscent;
                         if (pl.lines.Count == 0) {
@@ -729,9 +728,7 @@ public static class PptxPdfExporter {
                             }
                         }
                         textY += pl.tableTail;
-                        if (p.paraFormat.spcAftPts > 0) {
-                            textY = textY + p.paraFormat.spcAftPts / 100.0;
-                        }
+                        textY = textY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
                     }
                     canvas.PopClip();
                 }
@@ -1160,7 +1157,13 @@ public static class PptxPdfExporter {
         return 1.0;
     }
 
-    static double BuildBoxLayouts(PptTextBody tb, double boxW, double fontScale, List<PptPdfParaLayout> outList) {
+    static double ParaSpacingPt(int pts, int pct, double lineAdv) {
+        if (pts > 0) { return pts / 100.0; }
+        if (pct > 0) { return lineAdv * (pct / 100000.0); }
+        return 0.0;
+    }
+
+    static double BuildBoxLayouts(PptTextBody tb, double boxW, double fontScale, double lnSpcReduction, List<PptPdfParaLayout> outList) {
         double totalH = 0.0;
         int autoNumCounter = 0;
         int autoNumLvl = 0 - 1;
@@ -1186,25 +1189,23 @@ public static class PptxPdfExporter {
                 autoNumCounter = 0;
                 autoNumLvl = 0 - 1;
             }
-            PptPdfParaLayout pl = PptxPdfExporter.LayoutParaScaled(p, boxW, bp, 18.0, fontScale);
+            PptPdfParaLayout pl = PptxPdfExporter.LayoutParaScaled(p, boxW, bp, 18.0, fontScale, lnSpcReduction);
             outList.Add(pl);
             int lc = pl.lines.Count > 0 ? pl.lines.Count : 1;
             totalH = totalH + lc * pl.lineAdv;
-            if (p.paraFormat.spcBefPts > 0 && pi > 0) {
-                totalH = totalH + p.paraFormat.spcBefPts / 100.0;
+            if (pi > 0) {
+                totalH = totalH + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
             }
-            if (p.paraFormat.spcAftPts > 0) {
-                totalH = totalH + p.paraFormat.spcAftPts / 100.0;
-            }
+            totalH = totalH + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
         }
         return totalH;
     }
 
     static PptPdfParaLayout LayoutPara(PptParagraph p, double boxW, string bulletPrefix, double defaultPt) {
-        return PptxPdfExporter.LayoutParaScaled(p, boxW, bulletPrefix, defaultPt, 1.0);
+        return PptxPdfExporter.LayoutParaScaled(p, boxW, bulletPrefix, defaultPt, 1.0, 0.0);
     }
 
-    static PptPdfParaLayout LayoutParaScaled(PptParagraph p, double boxW, string bulletPrefix, double defaultPt, double fontScale) {
+    static PptPdfParaLayout LayoutParaScaled(PptParagraph p, double boxW, string bulletPrefix, double defaultPt, double fontScale, double lnSpcReduction) {
         StringBuilder sb = new StringBuilder();
         List<PptPdfRunSpan> spans = new List<PptPdfRunSpan>();
         double maxPt = 0.0;
@@ -1249,6 +1250,10 @@ public static class PptxPdfExporter {
             st.lineSpacing = p.paraFormat.lnSpcPct / 100000.0;
         } else {
             st.lineSpacing = 1.15;
+        }
+        if (lnSpcReduction > 0.0 && p.paraFormat.lnSpcPts <= 0) {
+            st.lineSpacing = st.lineSpacing - lnSpcReduction;
+            if (st.lineSpacing < 0.8) { st.lineSpacing = 0.8; }
         }
 
         PdfFontMetrics fm = new PdfFontMetrics(domPt, domBold, domLat, domEa);

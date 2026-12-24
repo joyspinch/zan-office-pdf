@@ -191,6 +191,8 @@ class DocPdfParaSegment {
     public bool colBreakBefore;
     public HAlign align;
     public List<double> tabStops;
+    public List<string> tabStopAligns;
+    public List<string> tabStopLeaders;
 
     public DocPdfParaSegment(bool pb) {
         this.text = "";
@@ -199,6 +201,8 @@ class DocPdfParaSegment {
         this.colBreakBefore = false;
         this.align = HAlign.Left;
         this.tabStops = null;
+        this.tabStopAligns = null;
+        this.tabStopLeaders = null;
     }
 }
 

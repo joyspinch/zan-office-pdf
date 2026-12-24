@@ -137,6 +137,8 @@ public class PdfCanvas {
     private List<PdfGStateObj> gStates;
     private List<PdfOutlineItem> outlines;
     private List<double> activeTabStops;
+    private List<string> activeTabAligns;
+    private List<string> activeTabLeaders;
 
     // 画布实例级零分配复用槽（线程/画布隔离）
     private int[] cpScratch;
@@ -167,6 +169,8 @@ public class PdfCanvas {
         this.gStates = new List<PdfGStateObj>();
         this.outlines = new List<PdfOutlineItem>();
         this.activeTabStops = null;
+        this.activeTabAligns = null;
+        this.activeTabLeaders = null;
         this.cpScratch = new int[1];
         this.lastUsageFont = null;
         this.lastUsage = null;
@@ -185,6 +189,40 @@ public class PdfCanvas {
 
     public void SetActiveTabStops(List<double> stops) {
         this.activeTabStops = stops;
+        this.activeTabAligns = null;
+        this.activeTabLeaders = null;
+    }
+
+    public void SetActiveTabStopsEx(List<double> stops, List<string> aligns, List<string> leaders) {
+        this.activeTabStops = stops;
+        this.activeTabAligns = aligns;
+        this.activeTabLeaders = leaders;
+    }
+
+    private double MeasureTabAheadWidth(string text, int startIdx, bool stopAtDot,
+        double sz, PdfTtfRunResolver resolver, PdfFontMetrics fm, double charExtraPt) {
+        double w = 0.0;
+        int pos = startIdx;
+        int[] cpBuf = this.cpScratch;
+        while (pos < text.Length) {
+            int u = Encoding.DecodeCodePoint(text, pos, cpBuf);
+            if (u <= 0) { break; }
+            int c = cpBuf[0];
+            if (c == 9 || c == 10 || c == 13) { break; }
+            if (stopAtDot && c == 46) { break; }
+            int gid = 0;
+            bool sb = false;
+            int fb = -1;
+            PdfTtfFontData f = resolver.Resolve(c, out gid, out sb, out fb);
+            if (f != null) {
+                w = w + f.AdvanceEm(gid) * sz;
+            } else {
+                w = w + fm.AdvanceOf(c);
+            }
+            if (charExtraPt > 0.001) { w = w + charExtraPt; }
+            pos = pos + u;
+        }
+        return w;
     }
 
     private PdfTtfRunResolver GetCachedResolver(string latFam, string eaFam, bool bold, bool italic) {
@@ -725,21 +763,55 @@ public class PdfCanvas {
             if (used <= 0) { break; }
             int cp = cpBuf[0];
 
-            // 制表符按行起点对齐到下一制表位（优先匹配自定义 tabStops，否则回退默认步长）。
+            // 制表符按行起点对齐到下一制表位（支持 center/right/decimal 对齐与 dot/hyphen/underscore 引导符）。
             if (cp == 9) {
                 double relX = curX - lineOriginX;
                 if (relX < 0.0) { relX = 0.0; }
                 double stop = -1.0;
+                int matchedIdx = -1;
                 if (this.activeTabStops != null && this.activeTabStops.Count > 0) {
                     for (int ti = 0; ti < this.activeTabStops.Count; ti = ti + 1) {
                         double ts = this.activeTabStops[ti];
-                        if (ts > relX + 0.5) { stop = ts; break; }
+                        if (ts > relX + 0.5) { stop = ts; matchedIdx = ti; break; }
                     }
                 }
                 if (stop < 0.0) {
                     stop = (Math.Floor(relX / effTabStep) + 1.0) * effTabStep;
                 }
-                curX = lineOriginX + stop;
+                string tAlign = "left";
+                string tLeader = "";
+                if (matchedIdx >= 0) {
+                    if (this.activeTabAligns != null && matchedIdx < this.activeTabAligns.Count && this.activeTabAligns[matchedIdx] != null) {
+                        tAlign = this.activeTabAligns[matchedIdx];
+                    }
+                    if (this.activeTabLeaders != null && matchedIdx < this.activeTabLeaders.Count && this.activeTabLeaders[matchedIdx] != null) {
+                        tLeader = this.activeTabLeaders[matchedIdx];
+                    }
+                }
+                double targetX = lineOriginX + stop;
+                if (tAlign == "right" || tAlign == "center" || tAlign == "decimal") {
+                    double aheadW = this.MeasureTabAheadWidth(text, i + used, tAlign == "decimal", sz, resolver, fm, charExtraPt);
+                    if (tAlign == "right" || tAlign == "decimal") {
+                        targetX = lineOriginX + stop - aheadW;
+                    } else if (tAlign == "center") {
+                        targetX = lineOriginX + stop - aheadW * 0.5;
+                    }
+                    if (targetX < curX + 2.0) { targetX = curX + 2.0; }
+                }
+                if (tLeader != "" && tLeader != "none" && targetX > curX + 4.0) {
+                    double lx1 = curX + 2.0;
+                    double lx2 = targetX - 2.0;
+                    if (tLeader == "dot") {
+                        this.DrawDottedLine(lx1, baselineY - sz * 0.08, lx2, baselineY - sz * 0.08, color, 0.65);
+                    } else if (tLeader == "middleDot") {
+                        this.DrawDottedLine(lx1, baselineY - sz * 0.30, lx2, baselineY - sz * 0.30, color, 0.65);
+                    } else if (tLeader == "hyphen") {
+                        this.DrawLine(lx1, baselineY - sz * 0.28, lx2, baselineY - sz * 0.28, color, 0.55, true);
+                    } else if (tLeader == "underscore" || tLeader == "heavy") {
+                        this.DrawLine(lx1, baselineY + sz * 0.12, lx2, baselineY + sz * 0.12, color, tLeader == "heavy" ? 0.9 : 0.55, false);
+                    }
+                }
+                curX = targetX;
                 i = i + used;
                 continue;
             }

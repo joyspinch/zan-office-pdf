@@ -323,7 +323,7 @@ public static partial class DocxPdfExporter {
 
         string listMarker = "";
         double listExtraLeft = 0.0;
-        double markerDomPt = segs.Count > 0 ? DocxPdfExporter.DominantFontPt(doc, pf.styleId, segs[0].spans) : 11.0;
+        double markerDomPt = segs.Count > 0 ? DocxPdfExporter.DominantFontPt(doc, pf, segs[0].spans) : 11.0;
         if (pf.numId > 0) {
             int ilvl = pf.ilvl > 0 ? pf.ilvl : 0;
             if (ilvl > 8) { ilvl = 8; }
@@ -422,7 +422,7 @@ public static partial class DocxPdfExporter {
                 flow.curY = flow.curY + beforePt;
             }
             double domPt = 11.0;
-            PdfFontMetrics fm = DocxPdfExporter.DominantFontMetrics(doc, pf.styleId, seg.spans, out domPt);
+            PdfFontMetrics fm = DocxPdfExporter.DominantFontMetrics(doc, pf, seg.spans, out domPt);
             ParagraphStyle st = DocxPdfExporter.BuildParaStyle(pf, domPt);
             st.leftIndent = st.leftIndent + listExtraLeft;
             double lineAdv = DocxPdfExporter.LineAdvanceOf(pf, fm, st, seg.text);
