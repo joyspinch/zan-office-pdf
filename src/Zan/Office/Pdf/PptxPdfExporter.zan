@@ -855,6 +855,13 @@ public static class PptxPdfExporter {
                     if (boxH < 4.0) { boxH = 4.0; }
                     double defPt = isHdr ? 12.0 : 10.5;
 
+                    string effAnchor = (tc.anchor != null && tc.anchor.Length > 0)
+                        ? tc.anchor : (tc.txBody.anchor != null ? tc.txBody.anchor : "");
+                    string cellVert = (tc.vert != null && tc.vert.Length > 0)
+                        ? tc.vert : (tc.txBody.vert != null ? tc.txBody.vert : "");
+                    bool isVertCell = cellVert == "vert" || cellVert == "vert270" || cellVert == "eaVert" || cellVert == "wordArtVert";
+                    double layoutSpan = isVertCell ? boxH : boxW;
+
                     List<PptPdfParaLayout> layouts = new List<PptPdfParaLayout>();
                     double totalH = 0.0;
                     int autoNumCounter = 0;
@@ -881,7 +888,7 @@ public static class PptxPdfExporter {
                             autoNumCounter = 0;
                             autoNumLvl = 0 - 1;
                         }
-                        PptPdfParaLayout pl = PptxPdfExporter.LayoutPara(p, boxW, bp, defPt);
+                        PptPdfParaLayout pl = PptxPdfExporter.LayoutPara(p, layoutSpan, bp, defPt);
                         int percent = p.paraFormat.lnSpcPct;
                         double fixedStep = p.paraFormat.lnSpcPts / 100.0;
                         pl.lineAdv = PptTableLineMetrics.LineStep(pl.fontPt, percent, fixedStep);
@@ -904,39 +911,81 @@ public static class PptxPdfExporter {
                         totalH = totalH + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
                     }
 
-                    VAlign va = VAlign.Top;
-                    if (tc.txBody.anchor == "ctr") { va = VAlign.Center; }
-                    else if (tc.txBody.anchor == "b") { va = VAlign.Bottom; }
-                    double vOff = TextLayoutEngine.VerticalOffset(va, totalH, boxH);
-                    if (vOff < 0.0) { vOff = 0.0; }
-
                     canvas.PushClip(cx + 0.5, cy + 0.5, cw > 1.0 ? cw - 1.0 : 1.0, ch > 1.0 ? ch - 1.0 : 1.0);
-                    double textY = cy + padT + vOff;
-                    for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
-                        PptPdfParaLayout pl = layouts[pi];
-                        PptParagraph p = tc.txBody.paras[pi];
-                        if (pi > 0) {
-                            textY = textY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
-                        }
-                        double asc = pl.tableAscent;
-                        if (pl.lines.Count == 0) {
-                            if (pl.bulletPrefix != "") {
-                                double bPt = pl.bulletFontPt > 0.0 ? pl.bulletFontPt : pl.fontPt;
-                                PdfColor bCol = !pl.bulletColor.IsNone() ? PdfCanvas.ColorFromArgb(pl.bulletColor, cellInk) : cellInk;
-                                canvas.DrawTextRunJustified(cx + padL + pl.bulletX, textY + asc,
-                                    pl.bulletPrefix, bPt, bCol, isHdr, false, false, false, 0.0);
+                    if (isVertCell) {
+                        double rotAngle = cellVert == "vert270" ? 90.0 : -90.0;
+                        double hOff = 0.0;
+                        if (effAnchor == "ctr") { hOff = (boxW - totalH) * 0.5; }
+                        else if (effAnchor == "b") { hOff = boxW - totalH; }
+                        if (hOff < 0.0) { hOff = 0.0; }
+                        double colPos = 0.0;
+                        for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
+                            PptPdfParaLayout pl = layouts[pi];
+                            PptParagraph p = tc.txBody.paras[pi];
+                            if (pi > 0) {
+                                colPos = colPos + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
                             }
-                            textY = textY + pl.lineAdv;
-                        } else {
-                            for (int li = 0; li < pl.lines.Count; li = li + 1) {
-                                LayoutLine ln = pl.lines[li];
-                                PptxPdfExporter.DrawParaLine(canvas, cx + padL, textY + asc,
-                                    ln, pl, cellInk, li == 0);
+                            PdfColor lineInk = cellInk;
+                            if (pl.spans.Count > 0 && pl.spans[0].fmt != null) {
+                                lineInk = PdfCanvas.ColorFromArgb(pl.spans[0].fmt.EffectiveColor(), cellInk);
+                            }
+                            if (pl.lines.Count == 0) {
+                                colPos = colPos + pl.lineAdv;
+                            } else {
+                                for (int li = 0; li < pl.lines.Count; li = li + 1) {
+                                    LayoutLine ln = pl.lines[li];
+                                    string lineText = ln.text != null ? ln.text : "";
+                                    if (li == 0 && pl.bulletPrefix != "") {
+                                        lineText = pl.bulletPrefix + " " + lineText;
+                                    }
+                                    if (lineText != "") {
+                                        double lx = rotAngle < 0.0
+                                            ? (cx + cw - padR - hOff - (colPos + pl.lineAdv * 0.5))
+                                            : (cx + padL + hOff + (colPos + pl.lineAdv * 0.5));
+                                        double ly = rotAngle < 0.0
+                                            ? (cy + padT + ln.startX + ln.width * 0.5)
+                                            : (cy + ch - padB - (ln.startX + ln.width * 0.5));
+                                        canvas.DrawTextRotatedCenterAlpha(lx, ly, lineText, pl.fontPt, lineInk, rotAngle, 1.0);
+                                    }
+                                    colPos = colPos + pl.lineAdv;
+                                }
+                            }
+                            colPos = colPos + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
+                        }
+                    } else {
+                        VAlign va = VAlign.Top;
+                        if (effAnchor == "ctr") { va = VAlign.Center; }
+                        else if (effAnchor == "b") { va = VAlign.Bottom; }
+                        double vOff = TextLayoutEngine.VerticalOffset(va, totalH, boxH);
+                        if (vOff < 0.0) { vOff = 0.0; }
+
+                        double textY = cy + padT + vOff;
+                        for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
+                            PptPdfParaLayout pl = layouts[pi];
+                            PptParagraph p = tc.txBody.paras[pi];
+                            if (pi > 0) {
+                                textY = textY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
+                            }
+                            double asc = pl.tableAscent;
+                            if (pl.lines.Count == 0) {
+                                if (pl.bulletPrefix != "") {
+                                    double bPt = pl.bulletFontPt > 0.0 ? pl.bulletFontPt : pl.fontPt;
+                                    PdfColor bCol = !pl.bulletColor.IsNone() ? PdfCanvas.ColorFromArgb(pl.bulletColor, cellInk) : cellInk;
+                                    canvas.DrawTextRunJustified(cx + padL + pl.bulletX, textY + asc,
+                                        pl.bulletPrefix, bPt, bCol, isHdr, false, false, false, 0.0);
+                                }
                                 textY = textY + pl.lineAdv;
+                            } else {
+                                for (int li = 0; li < pl.lines.Count; li = li + 1) {
+                                    LayoutLine ln = pl.lines[li];
+                                    PptxPdfExporter.DrawParaLine(canvas, cx + padL, textY + asc,
+                                        ln, pl, cellInk, li == 0);
+                                    textY = textY + pl.lineAdv;
+                                }
                             }
+                            textY += pl.tableTail;
+                            textY = textY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
                         }
-                        textY += pl.tableTail;
-                        textY = textY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
                     }
                     canvas.PopClip();
                 }

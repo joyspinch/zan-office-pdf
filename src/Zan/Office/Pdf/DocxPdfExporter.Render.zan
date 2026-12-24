@@ -575,17 +575,62 @@ public static partial class DocxPdfExporter {
                 if (cl.vAlign == "center") { vOff = extraV * 0.5; }
                 else if (cl.vAlign == "bottom") { vOff = extraV; }
             }
-            for (int pi = 0; pi < cl.paraLines.Count; pi = pi + 1) {
-                List<LayoutLine> plines = cl.paraLines[pi];
-                DocPdfParaSegment pseg = cl.paraSegs[pi];
-                double dPt = cl.paraFontPts[pi];
-                double adv = cl.paraLineAdvs[pi];
-                double py = rowY + cl.topInset + vOff + cl.paraOffsets[pi];
-                double asc = dPt * 0.85;
-                for (int li = 0; li < plines.Count; li = li + 1) {
-                    DocxPdfExporter.DrawLayoutLine(canvas, rx + cPadL, py + asc,
-                        plines[li], pseg, dPt, false, textW, curPIdxT + 1, totalPages, "", dateStr, timeStr);
-                    py = py + adv;
+            bool isVertCell = cl.textDirection == "tbRl" || cl.textDirection == "tbRlV"
+                || cl.textDirection == "btLr" || cl.textDirection == "tbLrV";
+            if (isVertCell) {
+                double rotAngle = cl.textDirection == "btLr" ? 90.0 : -90.0;
+                double totalColW = 0.0;
+                for (int pi = 0; pi < cl.paraLines.Count; pi = pi + 1) {
+                    int lc = cl.paraLines[pi].Count > 0 ? cl.paraLines[pi].Count : 1;
+                    totalColW = totalColW + (double)lc * cl.paraLineAdvs[pi];
+                }
+                double hOff = 0.0;
+                if (cl.vAlign == "center") { hOff = (textW - totalColW) * 0.5; }
+                else if (cl.vAlign == "bottom") { hOff = textW - totalColW; }
+                if (hOff < 0.0) { hOff = 0.0; }
+                double colPos = 0.0;
+                PdfColor defCellInk = PdfColor.FromRgb(30, 30, 30);
+                for (int pi = 0; pi < cl.paraLines.Count; pi = pi + 1) {
+                    List<LayoutLine> plines = cl.paraLines[pi];
+                    DocPdfParaSegment pseg = cl.paraSegs[pi];
+                    double dPt = cl.paraFontPts[pi];
+                    double adv = cl.paraLineAdvs[pi];
+                    PdfColor ink = defCellInk;
+                    if (pseg != null && pseg.spans != null && pseg.spans.Count > 0 && pseg.spans[0].fmt != null) {
+                        ink = PdfCanvas.ColorFromArgb(pseg.spans[0].fmt.color, defCellInk);
+                    }
+                    if (plines.Count == 0) {
+                        colPos = colPos + adv;
+                    } else {
+                        for (int li = 0; li < plines.Count; li = li + 1) {
+                            LayoutLine ln = plines[li];
+                            string lineTxt = ln.text != null ? DocxPdfExporter.EvalFieldTokens(ln.text, curPIdxT + 1, totalPages, dateStr, timeStr) : "";
+                            if (lineTxt != "") {
+                                double lcx = rotAngle < 0.0
+                                    ? (rx + cl.w - cPadR - hOff - (colPos + adv * 0.5))
+                                    : (rx + cPadL + hOff + (colPos + adv * 0.5));
+                                double lcy = rotAngle < 0.0
+                                    ? (rowY + cl.topInset + ln.startX + ln.width * 0.5)
+                                    : (rowY + drawH - cl.topInset - (ln.startX + ln.width * 0.5));
+                                canvas.DrawTextRotatedCenterAlpha(lcx, lcy, lineTxt, dPt, ink, rotAngle, 1.0);
+                            }
+                            colPos = colPos + adv;
+                        }
+                    }
+                }
+            } else {
+                for (int pi = 0; pi < cl.paraLines.Count; pi = pi + 1) {
+                    List<LayoutLine> plines = cl.paraLines[pi];
+                    DocPdfParaSegment pseg = cl.paraSegs[pi];
+                    double dPt = cl.paraFontPts[pi];
+                    double adv = cl.paraLineAdvs[pi];
+                    double py = rowY + cl.topInset + vOff + cl.paraOffsets[pi];
+                    double asc = dPt * 0.85;
+                    for (int li = 0; li < plines.Count; li = li + 1) {
+                        DocxPdfExporter.DrawLayoutLine(canvas, rx + cPadL, py + asc,
+                            plines[li], pseg, dPt, false, textW, curPIdxT + 1, totalPages, "", dateStr, timeStr);
+                        py = py + adv;
+                    }
                 }
             }
             for (int imi = 0; imi < cl.cellImages.Count; imi = imi + 1) {
@@ -672,6 +717,14 @@ public static partial class DocxPdfExporter {
         double xAcc = 0.0;
         if (subTbl.jc == "center" && totalW < availW) { xAcc = (availW - totalW) * 0.5; }
         else if (subTbl.jc == "right" && totalW < availW) { xAcc = availW - totalW; }
+        else if ((subTbl.jc == "" || subTbl.jc == "left") && subTbl.indentTwips != 0) {
+            xAcc = Units.PointsFromTwips(subTbl.indentTwips);
+            if (xAcc > 0.0 && totalW + xAcc > availW && availW - xAcc >= 16.0) {
+                double sc2 = (availW - xAcc) / totalW;
+                for (int c = 0; c < colCount; c = c + 1) { colW[c] = colW[c] * sc2; }
+                totalW = availW - xAcc;
+            }
+        }
         for (int c = 0; c < colCount; c = c + 1) {
             colOff[c] = xAcc;
             xAcc = xAcc + colW[c];
@@ -709,6 +762,7 @@ public static partial class DocxPdfExporter {
                     ri, subTbl.rows.Count, gCol, colCount, out condBorders, out condShading, out condRun);
                 cl.shading = !tc.shading.IsNone() ? tc.shading : (!condShading.IsNone() ? condShading : effSubShading);
                 cl.vAlign = tc.vAlign;
+                cl.textDirection = tc.textDirection;
                 bool isFirstCol = gCol == 0;
                 bool isLastCol = gCol + span >= colCount;
                 DocBorderEdge tblTop = effSubBorders != null ? (ri == 0 ? effSubBorders.top : effSubBorders.insideH) : null;
@@ -1020,9 +1074,20 @@ public static partial class DocxPdfExporter {
             }
         }
         double tableOffX = 0.0;
-        if (totalW < boxW) {
-            if (tbl.jc == "center") { tableOffX = (boxW - totalW) * 0.5; }
-            else if (tbl.jc == "right") { tableOffX = boxW - totalW; }
+        if (tbl.jc == "center" && totalW < boxW) {
+            tableOffX = (boxW - totalW) * 0.5;
+        } else if (tbl.jc == "right" && totalW < boxW) {
+            tableOffX = boxW - totalW;
+        } else if ((tbl.jc == "" || tbl.jc == "left") && tbl.indentTwips != 0) {
+            tableOffX = Units.PointsFromTwips(tbl.indentTwips);
+            if (tableOffX > 0.0 && totalW + tableOffX > boxW && boxW - tableOffX >= 24.0) {
+                double scInd = (boxW - tableOffX) / totalW;
+                totalW = 0.0;
+                for (int c = 0; c < colCount; c = c + 1) {
+                    colW[c] = colW[c] * scInd;
+                    totalW = totalW + colW[c];
+                }
+            }
         }
 
         double padX = tbl.cellMarginX > 0 ? Units.PointsFromTwips(tbl.cellMarginX) : 4.0;
@@ -1084,6 +1149,7 @@ public static partial class DocxPdfExporter {
                 else if (!condShading.IsNone()) { cl.shading = condShading; }
                 else { cl.shading = effTblShading; }
                 cl.vAlign = tc.vAlign;
+                cl.textDirection = tc.textDirection;
                 DocBorderEdge tblTop = effTblBorders != null ? (ri == 0 ? effTblBorders.top : effTblBorders.insideH) : null;
                 DocBorderEdge tblBot = effTblBorders != null ? (ri == rowCount - 1 ? effTblBorders.bottom : effTblBorders.insideH) : null;
                 DocBorderEdge tblLeft = effTblBorders != null ? (isFirstCol ? effTblBorders.left : effTblBorders.insideV) : null;

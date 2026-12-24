@@ -264,6 +264,7 @@ class DocPdfCellLayout {
     public bool suppressMerged;
     public Argb shading;
     public string vAlign;
+    public string textDirection;
     public bool hasTopB; public PdfColor topCol; public double topPt; public bool topDash;
     public bool hasBotB; public PdfColor botCol; public double botPt; public bool botDash;
     public bool hasLeftB; public PdfColor leftCol; public double leftPt; public bool leftDash;
@@ -288,6 +289,7 @@ class DocPdfCellLayout {
         this.suppressMerged = false;
         this.shading = Argb.None();
         this.vAlign = "";
+        this.textDirection = "";
         PdfColor defB = PdfColor.FromRgb(136, 136, 136);
         this.hasTopB = true; this.topCol = defB; this.topPt = 0.5; this.topDash = false;
         this.hasBotB = true; this.botCol = defB; this.botPt = 0.5; this.botDash = false;
@@ -313,6 +315,7 @@ class DocPdfCellLayout {
         c.suppressMerged = this.suppressMerged;
         c.shading = this.shading;
         c.vAlign = this.vAlign;
+        c.textDirection = this.textDirection;
         c.hasTopB = this.hasTopB; c.topCol = this.topCol; c.topPt = this.topPt; c.topDash = this.topDash;
         c.hasBotB = this.hasBotB; c.botCol = this.botCol; c.botPt = this.botPt; c.botDash = this.botDash;
         c.hasLeftB = this.hasLeftB; c.leftCol = this.leftCol; c.leftPt = this.leftPt; c.leftDash = this.leftDash;
