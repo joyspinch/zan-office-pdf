@@ -316,7 +316,7 @@ public static partial class DocxPdfExporter {
             double pCW = flow.ContentWAt(pi);
             canvas.current = canvas.pages[pi];
             if (hdrRaw != null && hdrRaw.Length > 0) {
-                string ht = DocxPdfExporter.EvalFieldTokens(hdrRaw, pi + 1, total, dateStr, timeStr);
+                string ht = DocxPdfExporter.EvalFieldTokensWithPage(hdrRaw, pi + 1, total, dateStr, timeStr, doc.page);
                 double hy = pMT > 22.0 ? (pMT - 16.0) : 14.0;
                 if (doc.page != null && doc.page.headerDist > 0) {
                     double hd = Units.PointsFromTwips(doc.page.headerDist) + 9.0;
@@ -328,7 +328,7 @@ public static partial class DocxPdfExporter {
                 canvas.DrawLine(pML, hy + 5.0, pML + pCW, hy + 5.0, ruleCol, 0.5, false);
             }
             if (ftrRaw != null && ftrRaw.Length > 0) {
-                string ft = DocxPdfExporter.EvalFieldTokens(ftrRaw, pi + 1, total, dateStr, timeStr);
+                string ft = DocxPdfExporter.EvalFieldTokensWithPage(ftrRaw, pi + 1, total, dateStr, timeStr, doc.page);
                 double fy = pH - (pMB > 22.0 ? (pMB - 16.0) : 14.0);
                 if (doc.page != null && doc.page.footerDist > 0) {
                     double fd = Units.PointsFromTwips(doc.page.footerDist);

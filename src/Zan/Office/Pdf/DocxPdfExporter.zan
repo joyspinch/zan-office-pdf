@@ -185,8 +185,14 @@ public static partial class DocxPdfExporter {
     }
 
     static string EvalFieldTokens(string s, int pageNum, int totalPages, string dateStr, string timeStr) {
+        return DocxPdfExporter.EvalFieldTokensWithPage(s, pageNum, totalPages, dateStr, timeStr, null);
+    }
+
+    static string EvalFieldTokensWithPage(string s, int pageNum, int totalPages, string dateStr, string timeStr, DocPageSetup page) {
         if (s == null || s.IndexOf("{") < 0) { return s; }
-        string pNum = pageNum.ToString();
+        string pNum = (page != null && ((page.pgNumFmt != null && page.pgNumFmt.Length > 0) || page.pgNumStart >= 0))
+            ? page.FormatPageNumber(pageNum - 1)
+            : pageNum.ToString();
         string pTot = totalPages.ToString();
         string r = s;
         if (r.IndexOf("{PAGE}") >= 0) { r = r.Replace("{PAGE}", pNum); }

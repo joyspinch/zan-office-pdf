@@ -1750,8 +1750,20 @@ public static class PptxPdfExporter {
                 canvas.FillRect(curX, runBaseY - szPt * 0.85, hw, szPt * 1.05,
                     PdfCanvas.ColorFromArgb(hl, PdfColor.FromRgb(255, 255, 120)));
             }
+            Argb uClr = rf.EffectiveUnderlineColor();
+            bool customUnder = under && !uClr.IsNone();
+            double xStart = curX;
             curX = canvas.DrawTextRunJustifiedTabbedEx(curX, runBaseY, slice, szPt,
-                ink, bold, italic, under, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, boxX + ln.startX, pl.tabAdvance);
+                ink, bold, italic, under && !customUnder, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, boxX + ln.startX, pl.tabAdvance);
+            if (customUnder && curX > xStart) {
+                double ulw = szPt >= 24.0 ? 1.1 : 0.75;
+                double uy = runBaseY + szPt * 0.14;
+                PdfColor uPdfCol = PdfCanvas.ColorFromArgb(uClr, ink);
+                canvas.DrawLine(xStart, uy, curX, uy, uPdfCol, ulw, false);
+                if (rf.underline == "dbl") {
+                    canvas.DrawLine(xStart, uy + ulw * 1.8, curX, uy + ulw * 1.8, uPdfCol, ulw, false);
+                }
+            }
         }
         if (hasCustomTabs) {
             canvas.SetActiveTabStops(null);
