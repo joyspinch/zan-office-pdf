@@ -1506,6 +1506,9 @@ public static partial class DocxPdfExporter {
                 szPt = szPt * 0.62;
                 if (szPt < 5.0) { szPt = 5.0; }
             }
+            if (rf.positionHalfPt != 0) {
+                runBaseY = runBaseY - ((double)rf.positionHalfPt * 0.5);
+            }
             bool bold = rf.bold == DocTriState.On;
             bool italic = (rf.italic == DocTriState.On) || sp.isMath;
             bool dstrike = rf.dstrike == DocTriState.On;

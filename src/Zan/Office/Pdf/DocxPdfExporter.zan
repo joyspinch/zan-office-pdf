@@ -196,6 +196,25 @@ public static partial class DocxPdfExporter {
         return r;
     }
 
+    static string EffectiveParaStyleKey(DocDocument doc, DocParagraph p) {
+        if (p != null && p.paraFormat != null && p.paraFormat.styleId != null && p.paraFormat.styleId.Length > 0) {
+            return p.paraFormat.styleId;
+        }
+        if (doc != null && doc.styles != null) {
+            return doc.styles.DefaultParagraphStyleId();
+        }
+        return "";
+    }
+
+    static bool SameStyleContextualPeer(DocDocument doc, int blockIdx, string styleKey) {
+        if (doc == null || doc.blocks == null || blockIdx < 0 || blockIdx >= doc.blocks.Count) { return false; }
+        if (!(doc.blocks[blockIdx] is DocParagraph)) { return false; }
+        DocParagraph peer = (DocParagraph)doc.blocks[blockIdx];
+        if (DocxPdfExporter.EffectiveParaStyleKey(doc, peer) != styleKey) { return false; }
+        DocParaFormat peerPf = DocStyles.EffectivePara(doc.styles, peer.paraFormat.styleId, peer.paraFormat);
+        return peerPf.contextualSpacing == DocTriState.On;
+    }
+
     static void RenderDocumentBody(PdfCanvas canvas, DocDocument doc, DocPdfFootnoteTracker fnTracker,
         Dictionary<int, int[]> listCounters, DocPdfFlowState flow, Dictionary<int, int> paraPages,
         Dictionary<int, string> tocPageOverrides, int totalPages, string dateStr, string timeStr) {
@@ -204,7 +223,7 @@ public static partial class DocxPdfExporter {
             DocBlock blk = doc.blocks[bi];
             if (blk is DocParagraph) {
                 DocParagraph p = (DocParagraph)blk;
-                DocxPdfExporter.RenderParagraph(canvas, doc, p, paraIdx, bi == 0, fnTracker, listCounters, flow,
+                DocxPdfExporter.RenderParagraph(canvas, doc, p, bi, paraIdx, bi == 0, fnTracker, listCounters, flow,
                     paraPages, tocPageOverrides, totalPages, dateStr, timeStr);
                 paraIdx = paraIdx + 1;
                 if (p.paraFormat != null && p.paraFormat.sectPr != null && bi + 1 < doc.blocks.Count) {
@@ -310,7 +329,7 @@ public static partial class DocxPdfExporter {
     }
 
     static void RenderParagraph(PdfCanvas canvas, DocDocument doc, DocParagraph p,
-        int paraIdx, bool firstBlock, DocPdfFootnoteTracker fnTracker, Dictionary<int, int[]> listCounters,
+        int blockIdx, int paraIdx, bool firstBlock, DocPdfFootnoteTracker fnTracker, Dictionary<int, int[]> listCounters,
         DocPdfFlowState flow, Dictionary<int, int> paraPages,
         Dictionary<int, string> tocPageOverrides, int totalPages, string dateStr, string timeStr) {
         DocParaFormat pf = DocStyles.EffectivePara(doc.styles, p.paraFormat.styleId, p.paraFormat);
@@ -328,6 +347,15 @@ public static partial class DocxPdfExporter {
         int effAfterTw = pf.EffectiveAfterTwips(paraLineH);
         double beforePt = DocParagraphSpacing.ExtraBefore(Units.PointsFromTwips(effBeforeTw), flow.previousAfter);
         double afterPt = effAfterTw > 0 ? Units.PointsFromTwips(effAfterTw) : 0.0;
+        if (pf.contextualSpacing == DocTriState.On) {
+            string styleKey = DocxPdfExporter.EffectiveParaStyleKey(doc, p);
+            if (blockIdx > 0 && DocxPdfExporter.SameStyleContextualPeer(doc, blockIdx - 1, styleKey)) {
+                beforePt = 0.0;
+            }
+            if (blockIdx + 1 < doc.blocks.Count && DocxPdfExporter.SameStyleContextualPeer(doc, blockIdx + 1, styleKey)) {
+                afterPt = 0.0;
+            }
+        }
         if (pf.numId > 0) {
             int ilvl = pf.ilvl > 0 ? pf.ilvl : 0;
             if (ilvl > 8) { ilvl = 8; }

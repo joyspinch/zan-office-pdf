@@ -1569,6 +1569,8 @@ public static class PptxPdfExporter {
 
         PdfFontMetrics fm = new PdfFontMetrics(domPt, domBold, domLat, domEa);
         double marLPt = p.paraFormat.marL > 0 ? Units.PointsFromEmu(p.paraFormat.marL) : 0.0;
+        double marRPt = p.paraFormat.marR > 0 ? Units.PointsFromEmu(p.paraFormat.marR) : 0.0;
+        if (marRPt > 0.0) { st.rightIndent = marRPt; }
         double indentPt = Units.PointsFromEmu(p.paraFormat.indent);
         double bulletX = 0.0;
         double bulletW = 0.0;
@@ -1707,6 +1709,12 @@ public static class PptxPdfExporter {
                 effCharExtra = effCharExtra + (rf.spc / 100.0);
             }
             PdfColor ink = PdfCanvas.ColorFromArgb(rf.EffectiveColor(), defaultInk);
+            Argb hl = rf.EffectiveHighlight();
+            if (!hl.IsNone()) {
+                double hw = PdfFontMetrics.MeasureStringEx(slice, szPt, bold, rf.fontName, rf.eastAsia);
+                canvas.FillRect(curX, runBaseY - szPt * 0.85, hw, szPt * 1.05,
+                    PdfCanvas.ColorFromArgb(hl, PdfColor.FromRgb(255, 255, 120)));
+            }
             curX = canvas.DrawTextRunJustifiedTabbedEx(curX, runBaseY, slice, szPt,
                 ink, bold, italic, under, strike, ln.spaceExtra, effCharExtra, rf.fontName, rf.eastAsia, boxX + ln.startX, 0.0);
         }
