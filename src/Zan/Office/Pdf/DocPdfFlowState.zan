@@ -372,6 +372,9 @@ class DocPdfFlowState {
     public bool hasPageBg;
     public PdfColor pageBgColor;
     public List<double> pageTopShifts;
+    public bool mirrorMargins;
+    public double oddMLeft;
+    public double evenMLeft;
 
     public DocPdfFlowState(double pw, double ph, double ml, double mt, double cw, double cb,
         int cols, double colw, double gap, bool sep) {
@@ -417,6 +420,10 @@ class DocPdfFlowState {
         this.hasPageBg = false;
         this.pageBgColor = PdfColor.White;
         this.pageTopShifts = new List<double>();
+        this.mirrorMargins = false;
+        this.oddMLeft = ml;
+        this.evenMLeft = pw - ml - cw;
+        if (this.evenMLeft < 0.0) { this.evenMLeft = 0.0; }
         this.pageMaxCol.Add(0);
         this.pageMaxY.Add(mt);
         this.pageWList.Add(pw);
@@ -465,13 +472,27 @@ class DocPdfFlowState {
         return this.mLeft + this.curCol * (this.colW + this.colGap);
     }
 
+    public void SetMirrorMargins(bool enabled) {
+        this.mirrorMargins = enabled;
+        this.evenMLeft = this.pageW - this.oddMLeft - this.contentW;
+        if (this.evenMLeft < 0.0) { this.evenMLeft = 0.0; }
+    }
+
+    public double EffectiveMLeftForPage(int pIdx) {
+        if (this.mirrorMargins && pIdx >= 0 && (pIdx % 2 == 1)) {
+            return this.evenMLeft;
+        }
+        return this.oddMLeft;
+    }
+
     public void EnsurePage(int pIdx) {
         while (this.pageMaxCol.Count <= pIdx) {
+            int slotIdx = this.pageMaxCol.Count;
             this.pageMaxCol.Add(0);
             this.pageMaxY.Add(this.mTop);
             this.pageWList.Add(this.pageW);
             this.pageHList.Add(this.pageH);
-            this.pageMLeftList.Add(this.mLeft);
+            this.pageMLeftList.Add(this.EffectiveMLeftForPage(slotIdx));
             this.pageMTopList.Add(this.mTop);
             this.pageMBottomList.Add(this.mBottom);
             this.pageContentWList.Add(this.contentW);
@@ -583,6 +604,7 @@ class DocPdfFlowState {
         canvas.AddPage(this.pageW, this.pageH);
         this.FillCurrentPageBackground(canvas);
         int pIdx = canvas.PageCount() - 1;
+        this.mLeft = this.EffectiveMLeftForPage(pIdx);
         if (fnTracker != null) { fnTracker.EnsurePageSlot(pIdx); }
         this.EnsurePage(pIdx);
         this.curCol = 0;
@@ -598,6 +620,7 @@ class DocPdfFlowState {
         canvas.AddPage(this.pageW, this.pageH);
         this.FillCurrentPageBackground(canvas);
         int pIdx = canvas.PageCount() - 1;
+        this.mLeft = this.EffectiveMLeftForPage(pIdx);
         if (fnTracker != null) { fnTracker.EnsurePageSlot(pIdx); }
         this.EnsurePage(pIdx);
         this.curCol = 0;
@@ -643,6 +666,9 @@ class DocPdfFlowState {
         if (colW2 < 24.0) { cc = 1; cg = 0.0; colW2 = cw; }
         this.pageW = pw;
         this.pageH = ph;
+        this.oddMLeft = ml;
+        this.evenMLeft = mr;
+        this.mirrorMargins = ps != null && ps.mirrorMargins;
         this.mLeft = ml;
         this.mTop = mt;
         this.mBottom = mb;

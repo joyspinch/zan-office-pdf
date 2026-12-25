@@ -528,8 +528,48 @@ public static class XlsxPdfExporter {
             return;
         }
 
-        int totalSheetPages = sheetTiles.Count;
-        for (int ti = 0; ti < totalSheetPages; ti = ti + 1) {
+        int gridPageCount = sheetTiles.Count;
+        List<CellComment> validComments = new List<CellComment>();
+        List<int> commentStarts = new List<int>();
+        List<int> commentEnds = new List<int>();
+        if (sh.printComments == 1 && sh.comments != null && sh.comments.Count > 0) {
+            for (int ci = 0; ci < sh.comments.Count; ci = ci + 1) {
+                CellComment cm = sh.comments[ci];
+                if (cm != null && cm.text != null && cm.text.Trim().Length > 0) {
+                    validComments.Add(cm);
+                }
+            }
+            if (validComments.Count > 0) {
+                PdfFontMetrics cmFm = new PdfFontMetrics(8.5, false, false, "", "");
+                ParagraphStyle cmPs = new ParagraphStyle();
+                cmPs.lineSpacing = 1.2;
+                double lineAdv = TextLayoutEngine.LineAdvance(cmFm, cmPs);
+                double innerW = contentW - 16.0;
+                if (innerW < 80.0) { innerW = 80.0; }
+                int curStart = 0;
+                double curY = 22.0;
+                for (int ci = 0; ci < validComments.Count; ci = ci + 1) {
+                    CellComment cm = validComments[ci];
+                    string entry = XlsxPdfExporter.FormatCommentEntry(cm);
+                    List<LayoutLine> cmLines = TextLayoutEngine.LayoutParagraph(entry, cmFm, cmPs, innerW);
+                    int nLines = cmLines.Count > 0 ? cmLines.Count : 1;
+                    double cardH = nLines * lineAdv + 10.0;
+                    if (ci > curStart && curY + cardH > contentH) {
+                        commentStarts.Add(curStart);
+                        commentEnds.Add(ci - 1);
+                        curStart = ci;
+                        curY = 22.0;
+                    }
+                    curY = curY + cardH + 4.0;
+                }
+                commentStarts.Add(curStart);
+                commentEnds.Add(validComments.Count - 1);
+            }
+        }
+
+        int commentPages = commentStarts.Count;
+        int totalSheetPages = gridPageCount + commentPages;
+        for (int ti = 0; ti < gridPageCount; ti = ti + 1) {
             XlsxPdfTile t = sheetTiles[ti];
             int pageNum = (sh.useFirstPageNumber && sh.firstPageNumber >= 1)
                 ? (sh.firstPageNumber + ti) : (ti + 1);
@@ -538,6 +578,135 @@ public static class XlsxPdfExporter {
                 pageW, pageH, marginL, marginR, marginT, contentW, contentH,
                 defFont, t.fontScale, pageNum, totalSheetPages, ti == 0, fmtCache, mergeMap, largeMerges, watermarkText);
         }
+        for (int cpi = 0; cpi < commentPages; cpi = cpi + 1) {
+            int pageIdx = gridPageCount + cpi;
+            int pageNum = (sh.useFirstPageNumber && sh.firstPageNumber >= 1)
+                ? (sh.firstPageNumber + pageIdx) : (pageIdx + 1);
+            XlsxPdfExporter.RenderCommentsPage(canvas, sh, validComments,
+                commentStarts[cpi], commentEnds[cpi],
+                pageW, pageH, marginL, marginR, marginT, contentW, contentH,
+                pageNum, totalSheetPages, watermarkText);
+        }
+    }
+
+    static string FormatCommentEntry(CellComment cm) {
+        if (cm == null) { return ""; }
+        string addr = A1.CellName(cm.row, cm.col);
+        string author = cm.author != null ? cm.author.Trim() : "";
+        string body = cm.text != null ? cm.text.Trim() : "";
+        if (author.Length > 0) {
+            return "[" + addr + "] " + author + ": " + body;
+        }
+        return "[" + addr + "] " + body;
+    }
+
+    static void RenderCommentsPage(PdfCanvas canvas, Sheet sh, List<CellComment> comments,
+        int startIdx, int endIdx,
+        double pageW, double pageH, double marginL, double marginR, double marginT,
+        double contentW, double contentH, int seq, int totalPages, string watermarkText) {
+        canvas.AddPage(pageW, pageH);
+        double gridX = marginL;
+        double gridY = marginT + XlsxPdfExporter.HeaderGap;
+        bool bw = sh != null && sh.blackAndWhite;
+
+        double hdrDistPt = (sh != null && sh.marginHeaderIn >= 0.0) ? (sh.marginHeaderIn * 72.0) : 21.6;
+        if (hdrDistPt < 4.0) { hdrDistPt = 4.0; }
+        if (hdrDistPt > pageH * 0.35) { hdrDistPt = pageH * 0.35; }
+        double hdrBaseY = hdrDistPt + 8.0;
+        bool useCustomHdr = sh.HasAnyPrintHeader();
+        if (useCustomHdr) {
+            string effHdr = sh.EffectivePrintHeader(false, seq);
+            if (effHdr.Length > 0) {
+                string hL = "";
+                string hC = "";
+                string hR = "";
+                SheetHeaderFooter.ParseAndExpand(effHdr, seq, totalPages, sh.name, "", "", "",
+                    out hL, out hC, out hR);
+                PdfColor hdrCol = bw ? PdfColor.Black : PdfColor.FromRgb(40, 40, 40);
+                if (hL.Length > 0) {
+                    canvas.DrawTextRun(gridX, hdrBaseY, hL, 9.0, hdrCol, false, false, false, false);
+                }
+                if (hC.Length > 0) {
+                    double cw = PdfFontMetrics.MeasureString(hC, 9.0, false);
+                    canvas.DrawTextRun(gridX + (contentW - cw) * 0.5, hdrBaseY, hC, 9.0, hdrCol, false, false, false, false);
+                }
+                if (hR.Length > 0) {
+                    double rw = PdfFontMetrics.MeasureString(hR, 9.0, false);
+                    canvas.DrawTextRun(pageW - marginR - rw, hdrBaseY, hR, 9.0, hdrCol, false, false, false, false);
+                }
+            }
+        } else {
+            canvas.DrawTextRun(gridX, hdrBaseY,
+                sh.name, 10.5, bw ? PdfColor.Black : PdfColor.FromRgb(40, 40, 40), true, false, false, false);
+            string pgLabel = "第 " + seq.ToString() + " / " + totalPages.ToString() + " 页";
+            double pgLabelW = PdfFontMetrics.MeasureString(pgLabel, 9.0, false);
+            canvas.DrawTextRun(pageW - marginR - pgLabelW, hdrBaseY,
+                pgLabel, 9.0, bw ? PdfColor.Black : PdfColor.Gray(0.45), false, false, false, false);
+        }
+
+        // 批注标题与分隔线
+        PdfColor titleCol = bw ? PdfColor.Black : PdfColor.FromRgb(30, 41, 59);
+        PdfColor ruleCol = bw ? PdfColor.Black : PdfColor.FromRgb(203, 213, 225);
+        canvas.DrawTextRun(gridX, gridY + 11.0, "批注 — " + sh.name, 10.0, titleCol, true, false, false, false);
+        canvas.DrawLine(gridX, gridY + 16.0, gridX + contentW, gridY + 16.0, ruleCol, 0.75, false);
+
+        PdfFontMetrics cmFm = new PdfFontMetrics(8.5, false, false, "", "");
+        ParagraphStyle cmPs = new ParagraphStyle();
+        cmPs.lineSpacing = 1.2;
+        double lineAdv = TextLayoutEngine.LineAdvance(cmFm, cmPs);
+        double innerW = contentW - 16.0;
+        if (innerW < 80.0) { innerW = 80.0; }
+        PdfColor cardBg = bw ? PdfColor.White : PdfColor.FromRgb(254, 249, 195);
+        PdfColor cardBorder = bw ? PdfColor.Black : PdfColor.FromRgb(217, 119, 6);
+        PdfColor textCol = bw ? PdfColor.Black : PdfColor.FromRgb(30, 41, 59);
+
+        double curY = gridY + 22.0;
+        for (int ci = startIdx; ci <= endIdx && ci < comments.Count; ci = ci + 1) {
+            CellComment cm = comments[ci];
+            string entry = XlsxPdfExporter.FormatCommentEntry(cm);
+            List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(entry, cmFm, cmPs, innerW);
+            int nLines = lines.Count > 0 ? lines.Count : 1;
+            double cardH = nLines * lineAdv + 10.0;
+            canvas.FillRoundRect(gridX, curY, contentW, cardH, 3.0, cardBg);
+            canvas.StrokeRoundRect(gridX, curY, contentW, cardH, 3.0, cardBorder, 0.65);
+            for (int li = 0; li < lines.Count; li = li + 1) {
+                LayoutLine ln = lines[li];
+                string lineText = ln != null && ln.text != null ? ln.text : "";
+                if (lineText.Length > 0) {
+                    canvas.DrawTextRun(gridX + 8.0, curY + 5.0 + 8.5 * 0.85 + li * lineAdv,
+                        lineText, 8.5, textCol, false, false, false, false);
+                }
+            }
+            curY = curY + cardH + 4.0;
+        }
+
+        string effFtr = sh.EffectivePrintFooter(false, seq);
+        if (effFtr.Length > 0) {
+            string fL = "";
+            string fC = "";
+            string fR = "";
+            SheetHeaderFooter.ParseAndExpand(effFtr, seq, totalPages, sh.name, "", "", "",
+                out fL, out fC, out fR);
+            double ftrDistPt = (sh != null && sh.marginFooterIn >= 0.0) ? (sh.marginFooterIn * 72.0) : 21.6;
+            if (ftrDistPt < 4.0) { ftrDistPt = 4.0; }
+            if (ftrDistPt > pageH * 0.35) { ftrDistPt = pageH * 0.35; }
+            double ftrY = pageH - ftrDistPt - 2.0;
+            if (ftrY > pageH - 4.0) { ftrY = pageH - 4.0; }
+            PdfColor ftrCol = bw ? PdfColor.Black : PdfColor.Gray(0.42);
+            if (fL.Length > 0) {
+                canvas.DrawTextRun(gridX, ftrY, fL, 8.5, ftrCol, false, false, false, false);
+            }
+            if (fC.Length > 0) {
+                double fcw = PdfFontMetrics.MeasureString(fC, 8.5, false);
+                canvas.DrawTextRun(gridX + (contentW - fcw) * 0.5, ftrY, fC, 8.5, ftrCol, false, false, false, false);
+            }
+            if (fR.Length > 0) {
+                double frw = PdfFontMetrics.MeasureString(fR, 8.5, false);
+                canvas.DrawTextRun(pageW - marginR - frw, ftrY, fR, 8.5, ftrCol, false, false, false, false);
+            }
+        }
+
+        XlsxPdfExporter.DrawPdfWatermark(canvas, pageW, pageH, marginL, marginR, marginT, watermarkText);
     }
 
     // 在 [startOff, endOff] 中返回首个非零高/非零宽偏移量（用于合并单元格首行/首列隐藏时寻找可见锚点）。
@@ -997,6 +1166,80 @@ public static class XlsxPdfExporter {
                 if (py0 + ph > gridY + contentH) { ph = gridY + contentH - py0; }
                 if (pw > 4.0 && ph > 4.0) {
                     canvas.DrawImageBytes(px0, py0, pw, ph, pic.data);
+                }
+            }
+        }
+
+        // 7. 批注（如工作表所示：cellComments="asDisplayed"）。
+        if (sh.printComments == 2 && sh.comments != null && sh.comments.Count > 0) {
+            PdfFontMetrics cmFm = new PdfFontMetrics(7.5, false, false, "", "");
+            ParagraphStyle cmPs = new ParagraphStyle();
+            cmPs.lineSpacing = 1.15;
+            double lineAdv = TextLayoutEngine.LineAdvance(cmFm, cmPs);
+            double boxW = 135.0;
+            if (boxW > contentW - 8.0) { boxW = contentW - 8.0; }
+            if (boxW < 48.0) { boxW = 48.0; }
+            PdfColor triCol = bw ? PdfColor.Black : PdfColor.FromRgb(220, 38, 38);
+            PdfColor boxBg = bw ? PdfColor.White : PdfColor.FromRgb(254, 249, 195);
+            PdfColor boxBorder = bw ? PdfColor.Black : PdfColor.FromRgb(217, 119, 6);
+            PdfColor textCol = bw ? PdfColor.Black : PdfColor.FromRgb(30, 41, 59);
+            for (int ci = 0; ci < sh.comments.Count; ci = ci + 1) {
+                CellComment cm = sh.comments[ci];
+                if (cm == null || cm.text == null || cm.text.Trim().Length == 0) { continue; }
+                int hitRowIdx = -1;
+                for (int ri = 0; ri < nRows; ri = ri + 1) {
+                    if (tileRows[ri] == cm.row) { hitRowIdx = ri; break; }
+                }
+                int hitColIdx = -1;
+                for (int cj = 0; cj < nCols; cj = cj + 1) {
+                    if (tileCols[cj] == cm.col) { hitColIdx = cj; break; }
+                }
+                if (hitRowIdx < 0 || hitColIdx < 0) { continue; }
+                double cx0 = colX[hitColIdx];
+                double cx1 = colX[hitColIdx + 1];
+                double cy0 = rowY[hitRowIdx];
+                double cy1 = rowY[hitRowIdx + 1];
+                if (cx1 - cx0 <= 0.5 || cy1 - cy0 <= 0.5) { continue; }
+
+                // 右上角 4pt 红色（或黑白）三角标记
+                double tri = 4.0;
+                if (tri > cx1 - cx0) { tri = cx1 - cx0; }
+                if (tri > cy1 - cy0) { tri = cy1 - cy0; }
+                double[] txs = new double[3];
+                double[] tys = new double[3];
+                txs[0] = cx1 - tri; tys[0] = cy0;
+                txs[1] = cx1;       tys[1] = cy0;
+                txs[2] = cx1;       tys[2] = cy0 + tri;
+                canvas.FillStrokePolygon(txs, tys, 3, true, triCol, false, triCol, 0.0);
+
+                // 便签文本框
+                string entry = XlsxPdfExporter.FormatCommentEntry(cm);
+                List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(entry, cmFm, cmPs, boxW - 10.0);
+                int nLines = lines.Count > 0 ? lines.Count : 1;
+                if (nLines > 6) { nLines = 6; }
+                double boxH = nLines * lineAdv + 8.0;
+                double bx = cx1 + 10.0;
+                if (bx + boxW > gridX + contentW) {
+                    bx = cx0 - boxW - 10.0;
+                }
+                if (bx < gridX) { bx = gridX; }
+                if (bx + boxW > gridX + contentW) { bx = gridX + contentW - boxW; }
+                double by = cy0 - 6.0;
+                if (by < gridY) { by = gridY; }
+                if (by + boxH > gridY + contentH) { by = gridY + contentH - boxH; }
+                if (by < gridY) { by = gridY; }
+
+                double connX = bx >= cx1 ? bx : (bx + boxW);
+                canvas.DrawLine(cx1, cy0 + tri * 0.5, connX, by + 6.0, boxBorder, 0.65, false);
+                canvas.FillRoundRect(bx, by, boxW, boxH, 2.5, boxBg);
+                canvas.StrokeRoundRect(bx, by, boxW, boxH, 2.5, boxBorder, 0.7);
+                for (int li = 0; li < nLines && li < lines.Count; li = li + 1) {
+                    LayoutLine ln = lines[li];
+                    string lt = ln != null && ln.text != null ? ln.text : "";
+                    if (lt.Length > 0) {
+                        canvas.DrawTextRun(bx + 5.0, by + 4.0 + 7.5 * 0.85 + li * lineAdv,
+                            lt, 7.5, textCol, false, false, false, false);
+                    }
                 }
             }
         }
