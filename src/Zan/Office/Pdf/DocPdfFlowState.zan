@@ -375,6 +375,12 @@ class DocPdfFlowState {
     public bool mirrorMargins;
     public double oddMLeft;
     public double evenMLeft;
+    public string lineNumRestart;
+    public int lineNumCountBy;
+    public int lineNumStart;
+    public double lineNumDistPt;
+    public int lineNumCur;
+    public int lineNumLastPage;
 
     public DocPdfFlowState(double pw, double ph, double ml, double mt, double cw, double cb,
         int cols, double colw, double gap, bool sep) {
@@ -386,6 +392,12 @@ class DocPdfFlowState {
         if (this.mBottom < 0.0) { this.mBottom = 0.0; }
         this.contentW = cw;
         this.contentBottom = cb;
+        this.lineNumRestart = "";
+        this.lineNumCountBy = 1;
+        this.lineNumStart = 1;
+        this.lineNumDistPt = 18.0;
+        this.lineNumCur = 0;
+        this.lineNumLastPage = -1;
         this.colCount = cols > 1 ? cols : 1;
         this.colW = colw;
         this.colGap = gap;
@@ -483,6 +495,44 @@ class DocPdfFlowState {
             return this.evenMLeft;
         }
         return this.oddMLeft;
+    }
+
+    public void SetLineNumbering(DocPageSetup ps) {
+        if (ps == null || !ps.HasLineNumbers()) {
+            this.lineNumRestart = "";
+            this.lineNumCountBy = 1;
+            this.lineNumStart = 1;
+            this.lineNumDistPt = 18.0;
+            this.lineNumCur = 0;
+            this.lineNumLastPage = -1;
+            return;
+        }
+        this.lineNumRestart = ps.lineNumRestart;
+        this.lineNumCountBy = ps.lineNumCountBy >= 1 ? ps.lineNumCountBy : 1;
+        this.lineNumStart = ps.lineNumStart >= 1 ? ps.lineNumStart : 1;
+        this.lineNumDistPt = ps.lineNumDistance >= 0 ? (ps.lineNumDistance / 20.0) : 18.0;
+        this.lineNumCur = 0;
+        this.lineNumLastPage = -1;
+    }
+
+    public void MaybeDrawLineNumber(PdfCanvas canvas, int pageIdx, double colX, double baseY) {
+        if (canvas == null || this.lineNumRestart == null || this.lineNumRestart.Length == 0) { return; }
+        if (this.lineNumLastPage != pageIdx) {
+            if (this.lineNumLastPage < 0 || this.lineNumRestart == "newPage") {
+                this.lineNumCur = this.lineNumStart - 1;
+            }
+            this.lineNumLastPage = pageIdx;
+        }
+        this.lineNumCur = this.lineNumCur + 1;
+        int step = this.lineNumCountBy >= 1 ? this.lineNumCountBy : 1;
+        if (step > 1 && ((this.lineNumCur - this.lineNumStart) % step != 0)) { return; }
+        string label = this.lineNumCur.ToString();
+        double fontPt = 8.5;
+        double lw = PdfFontMetrics.MeasureString(label, fontPt, false);
+        double dist = this.lineNumDistPt >= 4.0 ? this.lineNumDistPt : 12.0;
+        double x = colX - dist - lw;
+        if (x < 4.0) { x = 4.0; }
+        canvas.DrawTextRun(x, baseY, label, fontPt, PdfColor.Gray(0.45), false, false, false, false);
     }
 
     public void EnsurePage(int pIdx) {

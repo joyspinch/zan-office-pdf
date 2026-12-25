@@ -123,6 +123,7 @@ public static partial class DocxPdfExporter {
             DocPdfFlowState flow1 = new DocPdfFlowState(pageW, pageH, mLeft, mTop, contentW, contentBottom,
                 colCount, colW, colGap, colSep);
             flow1.SetMirrorMargins(ps != null && ps.mirrorMargins);
+            flow1.SetLineNumbering(ps);
             Dictionary<int, int[]> lc1 = new Dictionary<int, int[]>();
             DocPdfFootnoteTracker fn1 = new DocPdfFootnoteTracker(doc, contentW);
             DocxPdfExporter.RenderDocumentBody(pass1, doc, fn1, lc1, flow1, paraPages, tocPageOverrides, 1, dateStr, timeStr);
@@ -157,6 +158,7 @@ public static partial class DocxPdfExporter {
         DocPdfFlowState flow = new DocPdfFlowState(pageW, pageH, mLeft, mTop, contentW, contentBottom,
             colCount, colW, colGap, colSep);
         flow.SetMirrorMargins(ps != null && ps.mirrorMargins);
+        flow.SetLineNumbering(ps);
         if (vShifts.Count > 0) { flow.SetPageTopShifts(vShifts); }
         flow.SetPageBackground(doc.pageBgColor);
         flow.FillCurrentPageBackground(canvas);
@@ -678,6 +680,7 @@ public static partial class DocxPdfExporter {
                 }
                 DocxPdfExporter.DrawLayoutLine(canvas, colX, baseY, ln, seg, domPt,
                     p.tocRole == 2, flow.colW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr, doc != null ? doc.page : null);
+                flow.MaybeDrawLineNumber(canvas, curPIdx, colX, baseY);
                 flow.RecordUsage(curPIdx, flow.curY + lineBoxH);
                 flow.curY = flow.curY + lineAdv;
             }
