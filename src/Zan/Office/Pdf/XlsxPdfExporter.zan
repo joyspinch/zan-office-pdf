@@ -90,10 +90,34 @@ public static class XlsxPdfExporter {
         return pt;
     }
 
+    // ECMA-376 §18.3.1.64 标准纸张代码转 PDF 点（纵向 宽 × 高，72 pt/in）。
+    public static PdfPageSize ResolvePaperSize(int paperCode) {
+        if (paperCode == 1) { return PdfPageSize.Letter(); }              // Letter 8.5×11 in
+        if (paperCode == 3) { return PdfPageSize.Custom(792.0, 1224.0); } // Tabloid 11×17 in
+        if (paperCode == 5) { return PdfPageSize.Legal(); }               // Legal 8.5×14 in
+        if (paperCode == 7) { return PdfPageSize.Custom(522.0, 756.0); }  // Executive 7.25×10.5 in
+        if (paperCode == 8) { return PdfPageSize.Custom(841.89, 1190.55); } // A3 297×420 mm
+        if (paperCode == 11) { return PdfPageSize.Custom(419.53, 595.28); } // A5 148×210 mm
+        if (paperCode == 12) { return PdfPageSize.Custom(728.50, 1031.81); } // B4 (JIS) 257×364 mm
+        if (paperCode == 13) { return PdfPageSize.Custom(515.91, 728.50); }  // B5 (JIS) 182×257 mm
+        return PdfPageSize.A4();                                          // A4 (9) 210×297 mm
+    }
+
+    public static string PaperSizeLabel(int paperCode) {
+        if (paperCode == 1) { return "Letter"; }
+        if (paperCode == 3) { return "Tabloid"; }
+        if (paperCode == 5) { return "Legal"; }
+        if (paperCode == 7) { return "Executive"; }
+        if (paperCode == 8) { return "A3"; }
+        if (paperCode == 11) { return "A5"; }
+        if (paperCode == 12) { return "B4"; }
+        if (paperCode == 13) { return "B5"; }
+        return "A4";
+    }
+
     static void ResolveSheetPage(Sheet sh, out double pageW, out double pageH,
         out double marginL, out double marginR, out double marginT, out double marginB) {
-        PdfPageSize ps = (sh != null && sh.pagePaperSize == 1)
-            ? PdfPageSize.Letter() : PdfPageSize.A4();
+        PdfPageSize ps = XlsxPdfExporter.ResolvePaperSize(sh != null ? sh.pagePaperSize : 9);
         // Excel 默认纵向（pageOrientation == 0 或 1 为纵向，2 为横向）。
         bool landscape = sh != null && sh.pageOrientation == 2;
         pageW = landscape ? ps.Height : ps.Width;
