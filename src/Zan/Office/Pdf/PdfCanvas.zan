@@ -66,6 +66,7 @@ public class PdfCanvasPage {
     public StringBuilder ops;
     public List<PdfLinkAnnot> links;
     public int clipDepth;
+    public List<double> savedHeights;
 
     public PdfCanvasPage(double w, double h) {
         this.width = w > 1.0 ? w : 595.28;
@@ -73,6 +74,7 @@ public class PdfCanvasPage {
         this.ops = new StringBuilder(4096);
         this.links = new List<PdfLinkAnnot>();
         this.clipDepth = 0;
+        this.savedHeights = new List<double>();
     }
 
     public double FlipY(double y) {
@@ -127,6 +129,7 @@ internal class PdfOutlineItem {
 public class PdfCanvas {
     public string title;
     public string creator;
+    public int colorMode; // 0=彩色, 1=灰度(Grayscale), 2=纯黑白(Pure B&W)
     public List<PdfCanvasPage> pages;
     public PdfCanvasPage current;
     private List<PdfImageObj> images;
@@ -159,6 +162,7 @@ public class PdfCanvas {
     public PdfCanvas() {
         this.title = "";
         this.creator = "Zan Office";
+        this.colorMode = 0;
         this.pages = new List<PdfCanvasPage>();
         this.current = null;
         this.images = new List<PdfImageObj>();
@@ -454,6 +458,42 @@ public class PdfCanvas {
     public void PopClip() {
         if (this.current == null || this.current.clipDepth <= 0) { return; }
         this.current.clipDepth = this.current.clipDepth - 1;
+        this.current.ops.Append("Q\n");
+    }
+
+    // 压入裁剪+等比/仿射子视口：将源坐标系 (0..srcW, 0..srcH) 映射到页面矩形 (dstX, dstY, dstW, dstH)。
+    public void PushViewport(double dstX, double dstY, double dstW, double dstH, double srcW, double srcH) {
+        if (this.current == null || dstW <= 0.0 || dstH <= 0.0 || srcW <= 0.0 || srcH <= 0.0) { return; }
+        double botY = this.current.FlipY(dstY + dstH);
+        double sx = dstW / srcW;
+        double sy = dstH / srcH;
+        StringBuilder ops = this.current.ops;
+        ops.Append("q\n");
+        PdfTextEncoding.AppendNum(ops, dstX);
+        ops.Append((byte)32);
+        PdfTextEncoding.AppendNum(ops, botY);
+        ops.Append((byte)32);
+        PdfTextEncoding.AppendNum(ops, dstW);
+        ops.Append((byte)32);
+        PdfTextEncoding.AppendNum(ops, dstH);
+        ops.Append(" re W n\n");
+        PdfTextEncoding.AppendNum(ops, sx);
+        ops.Append(" 0 0 ");
+        PdfTextEncoding.AppendNum(ops, sy);
+        ops.Append((byte)32);
+        PdfTextEncoding.AppendNum(ops, dstX);
+        ops.Append((byte)32);
+        PdfTextEncoding.AppendNum(ops, botY);
+        ops.Append(" cm\n");
+        this.current.savedHeights.Add(this.current.height);
+        this.current.height = srcH;
+    }
+
+    public void PopViewport() {
+        if (this.current == null || this.current.savedHeights.Count <= 0) { return; }
+        int last = this.current.savedHeights.Count - 1;
+        this.current.height = this.current.savedHeights[last];
+        this.current.savedHeights.RemoveAt(last);
         this.current.ops.Append("Q\n");
     }
 
@@ -1689,21 +1729,43 @@ public class PdfCanvas {
 
     void AppendFillColor(PdfColor c) {
         StringBuilder ops = this.current.ops;
-        PdfTextEncoding.AppendNum(ops, c.R);
+        double r = c.R;
+        double g = c.G;
+        double b = c.B;
+        if (this.colorMode == 1) {
+            double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            r = lum; g = lum; b = lum;
+        } else if (this.colorMode >= 2) {
+            double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            double v = lum >= 0.45 ? 1.0 : 0.0;
+            r = v; g = v; b = v;
+        }
+        PdfTextEncoding.AppendNum(ops, r);
         ops.Append((byte)32);
-        PdfTextEncoding.AppendNum(ops, c.G);
+        PdfTextEncoding.AppendNum(ops, g);
         ops.Append((byte)32);
-        PdfTextEncoding.AppendNum(ops, c.B);
+        PdfTextEncoding.AppendNum(ops, b);
         ops.Append(" rg\n");
     }
 
     void AppendStrokeColor(PdfColor c) {
         StringBuilder ops = this.current.ops;
-        PdfTextEncoding.AppendNum(ops, c.R);
+        double r = c.R;
+        double g = c.G;
+        double b = c.B;
+        if (this.colorMode == 1) {
+            double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            r = lum; g = lum; b = lum;
+        } else if (this.colorMode >= 2) {
+            double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            double v = lum >= 0.95 ? 1.0 : 0.0;
+            r = v; g = v; b = v;
+        }
+        PdfTextEncoding.AppendNum(ops, r);
         ops.Append((byte)32);
-        PdfTextEncoding.AppendNum(ops, c.G);
+        PdfTextEncoding.AppendNum(ops, g);
         ops.Append((byte)32);
-        PdfTextEncoding.AppendNum(ops, c.B);
+        PdfTextEncoding.AppendNum(ops, b);
         ops.Append(" RG\n");
     }
 

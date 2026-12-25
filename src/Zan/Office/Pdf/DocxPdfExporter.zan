@@ -680,7 +680,9 @@ public static partial class DocxPdfExporter {
                 }
                 DocxPdfExporter.DrawLayoutLine(canvas, colX, baseY, ln, seg, domPt,
                     p.tocRole == 2, flow.colW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr, doc != null ? doc.page : null);
-                flow.MaybeDrawLineNumber(canvas, curPIdx, colX, baseY);
+                if (pf == null || pf.suppressLineNumbers != DocTriState.On) {
+                    flow.MaybeDrawLineNumber(canvas, curPIdx, colX, baseY);
+                }
                 flow.RecordUsage(curPIdx, flow.curY + lineBoxH);
                 flow.curY = flow.curY + lineAdv;
             }

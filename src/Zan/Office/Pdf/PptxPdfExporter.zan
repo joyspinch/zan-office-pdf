@@ -198,7 +198,17 @@ public static class PptxPdfExporter {
         return PptxPdfExporter.ExportToBytesRangeEx(pres, includeNotes, false, fromPage1, toPage1, out result);
     }
 
+    public static int NormalizeColorMode(int colorMode) {
+        if (colorMode <= 0) { return 0; }
+        if (colorMode == 1) { return 1; }
+        return 2;
+    }
+
     public static byte[] ExportToBytesRangeEx(Presentation pres, bool includeNotes, bool includeHidden, int fromPage1, int toPage1, out PdfExportResult result) {
+        return PptxPdfExporter.ExportToBytesRangeExColor(pres, includeNotes, includeHidden, 0, fromPage1, toPage1, out result);
+    }
+
+    public static byte[] ExportToBytesRangeExColor(Presentation pres, bool includeNotes, bool includeHidden, int colorMode, int fromPage1, int toPage1, out PdfExportResult result) {
         if (pres == null) {
             result = PdfExportResult.Fail("演示文稿为空");
             return new byte[0];
@@ -210,6 +220,7 @@ public static class PptxPdfExporter {
 
         PdfCanvas canvas = new PdfCanvas();
         canvas.title = "Zan Office Presentation";
+        canvas.colorMode = PptxPdfExporter.NormalizeColorMode(colorMode);
 
         if (pres.slides == null || pres.slides.Count == 0) {
             canvas.AddPage(slideW, pageH);
@@ -246,6 +257,131 @@ public static class PptxPdfExporter {
                     PptxPdfExporter.RenderNotesBand(canvas, dispNum, slideW, slideH, notesBandH, slide != null ? slide.notesText : "");
                 }
             }
+        }
+
+        int exportedPages = 0;
+        byte[] data = canvas.ToBytesRange(fromPage1, toPage1, out exportedPages);
+        result = PdfExportResult.Success(exportedPages);
+        return data;
+    }
+
+    public static int NormalizeHandoutPerPage(int slidesPerPage) {
+        if (slidesPerPage <= 1) { return 1; }
+        if (slidesPerPage <= 2) { return 2; }
+        if (slidesPerPage <= 4) { return 4; }
+        return 6;
+    }
+
+    // 商业级讲义多图矢量 PDF 导出（每页 2 / 4 / 6 张幻灯片，A4 竖向，保持幻灯片原始纵横比与矢量清晰度）。
+    public static byte[] ExportToBytesHandout(Presentation pres, int slidesPerPage, bool includeHidden, int fromPage1, int toPage1, out PdfExportResult result) {
+        return PptxPdfExporter.ExportToBytesHandoutColor(pres, slidesPerPage, includeHidden, 0, fromPage1, toPage1, out result);
+    }
+
+    public static byte[] ExportToBytesHandoutColor(Presentation pres, int slidesPerPage, bool includeHidden, int colorMode, int fromPage1, int toPage1, out PdfExportResult result) {
+        int perPage = PptxPdfExporter.NormalizeHandoutPerPage(slidesPerPage);
+        int effColor = PptxPdfExporter.NormalizeColorMode(colorMode);
+        if (perPage <= 1) {
+            return PptxPdfExporter.ExportToBytesRangeExColor(pres, false, includeHidden, effColor, fromPage1, toPage1, out result);
+        }
+        if (pres == null) {
+            result = PdfExportResult.Fail("演示文稿为空");
+            return new byte[0];
+        }
+        double slideW = pres.slideW > 0 ? Units.PointsFromEmu(pres.slideW) : 960.0;
+        double slideH = pres.slideH > 0 ? Units.PointsFromEmu(pres.slideH) : 540.0;
+        double pageW = 595.28;
+        double pageH = 841.89;
+        double marginX = 36.0;
+        double marginTop = 44.0;
+        double marginBot = 36.0;
+        double gapX = 18.0;
+        double gapY = 22.0;
+        double labelH = 14.0;
+
+        int cols = perPage == 2 ? 1 : 2;
+        int rows = perPage == 6 ? 3 : 2;
+        double cellW = (pageW - marginX * 2.0 - gapX * (double)(cols - 1)) / (double)cols;
+        double cellH = (pageH - marginTop - marginBot - gapY * (double)(rows - 1)) / (double)rows;
+        double slotBoxH = cellH - labelH;
+        if (slotBoxH < 24.0) { slotBoxH = 24.0; }
+
+        List<int> indices = new List<int>();
+        if (pres.slides != null && pres.slides.Count > 0) {
+            int visibleCount = 0;
+            if (!includeHidden) {
+                for (int vi = 0; vi < pres.slides.Count; vi = vi + 1) {
+                    if (pres.slides[vi] == null || !pres.slides[vi].hidden) { visibleCount = visibleCount + 1; }
+                }
+            }
+            bool skipHidden = !includeHidden && visibleCount > 0;
+            for (int i = 0; i < pres.slides.Count; i = i + 1) {
+                Slide sl = pres.slides[i];
+                if (skipHidden && sl != null && sl.hidden) { continue; }
+                indices.Add(i);
+            }
+        }
+
+        int totalHandoutPages = indices.Count > 0 ? ((indices.Count + perPage - 1) / perPage) : 1;
+        PdfCanvas canvas = new PdfCanvas();
+        canvas.title = "Zan Office Presentation Handout";
+        canvas.colorMode = effColor;
+
+        for (int hp = 0; hp < totalHandoutPages; hp = hp + 1) {
+            canvas.AddPage(pageW, pageH);
+            canvas.FillRect(0.0, 0.0, pageW, pageH, PdfColor.White);
+
+            string hdr = "演示讲义（每页 " + perPage.ToString() + " 张）";
+            canvas.DrawTextRun(marginX, 24.0, hdr, 9.5, PdfColor.FromRgb(71, 85, 105), true, false, false, false);
+            canvas.DrawLine(marginX, 32.0, pageW - marginX, 32.0, PdfColor.FromRgb(226, 232, 240), 0.6, false);
+
+            int baseIdx = hp * perPage;
+            int firstDisp = baseIdx < indices.Count ? pres.SlideNumberAt(indices[baseIdx]) : 1;
+            int lastIdx = baseIdx + perPage - 1;
+            if (lastIdx >= indices.Count) { lastIdx = indices.Count - 1; }
+            int lastDisp = lastIdx >= baseIdx && lastIdx >= 0 ? pres.SlideNumberAt(indices[lastIdx]) : firstDisp;
+            canvas.AddBookmark("讲义第 " + (hp + 1).ToString() + " 页（#" + firstDisp.ToString() + "-#" + lastDisp.ToString() + "）",
+                canvas.PageCount() - 1, 0.0, 0);
+
+            for (int s = 0; s < perPage; s = s + 1) {
+                int listPos = baseIdx + s;
+                if (listPos >= indices.Count) { break; }
+                int rawIdx = indices[listPos];
+                Slide slide = pres.slides[rawIdx];
+                int dispNum = pres.SlideNumberAt(rawIdx);
+
+                int r = s / cols;
+                int c = s % cols;
+                double boxX = marginX + (double)c * (cellW + gapX);
+                double boxY = marginTop + (double)r * (cellH + gapY);
+
+                double scaleX = cellW / slideW;
+                double scaleY = slotBoxH / slideH;
+                double scale = scaleX < scaleY ? scaleX : scaleY;
+                double drawW = slideW * scale;
+                double drawH = slideH * scale;
+                double drawX = boxX + (cellW - drawW) * 0.5;
+                double drawY = boxY + (slotBoxH - drawH) * 0.5;
+
+                PptSlideLayout layout = PptInherit.FindLayoutOfSlide(pres, slide);
+                PptSlideMaster master = PptInherit.FindMasterOfLayout(pres, layout);
+                if (master == null && pres.masters != null && pres.masters.Count > 0) {
+                    master = pres.masters[0];
+                }
+                PdfColor bg = PptxPdfExporter.ResolveSlideBgColor(slide, layout, master);
+
+                canvas.PushViewport(drawX, drawY, drawW, drawH, slideW, slideH);
+                canvas.FillRect(0.0, 0.0, slideW, slideH, bg);
+                PptxPdfExporter.RenderSlide(canvas, pres, slide, layout, master, dispNum);
+                canvas.PopViewport();
+
+                canvas.StrokeRect(drawX, drawY, drawW, drawH, PdfColor.FromRgb(148, 163, 184), 0.75, false);
+                string numLbl = "第 " + dispNum.ToString() + " 页";
+                canvas.DrawTextRun(drawX + 2.0, drawY + drawH + 11.0, numLbl, 8.5, PdfColor.FromRgb(100, 116, 139), false, false, false, false);
+            }
+
+            string ftr = "第 " + (hp + 1).ToString() + " / " + totalHandoutPages.ToString() + " 页";
+            canvas.DrawLine(marginX, pageH - 26.0, pageW - marginX, pageH - 26.0, PdfColor.FromRgb(226, 232, 240), 0.6, false);
+            canvas.DrawTextRun(pageW - marginX - 64.0, pageH - 13.0, ftr, 8.5, PdfColor.FromRgb(100, 116, 139), false, false, false, false);
         }
 
         int exportedPages = 0;
