@@ -234,7 +234,7 @@ public static class PptxPdfExporter {
                 canvas.AddBookmark(bmLabel, canvas.PageCount() - 1, 0.0, 0);
                 PptSlideLayout layout = PptInherit.FindLayoutOfSlide(pres, slide);
                 PptSlideMaster master = PptInherit.FindMasterOfLayout(pres, layout);
-                if (master == null && layout == null && pres.masters != null && pres.masters.Count > 0) {
+                if (master == null && pres.masters != null && pres.masters.Count > 0) {
                     master = pres.masters[0];
                 }
                 PdfColor bg = PptxPdfExporter.ResolveSlideBgColor(slide, layout, master);
