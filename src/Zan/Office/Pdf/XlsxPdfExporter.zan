@@ -405,16 +405,21 @@ public static class XlsxPdfExporter {
                 }
             }
             double fontScale = 1.0;
-            if (sh.fitToWidth == 1 && totalColW > gridContentW && totalColW > 1.0) {
-                double hScale = gridContentW / totalColW;
-                if (hScale < fontScale) { fontScale = hScale; }
+            if (sh.fitToWidth <= 0 && sh.fitToHeight <= 0
+                && sh.pageScale >= 10 && sh.pageScale <= 400 && sh.pageScale != 100) {
+                fontScale = (double)sh.pageScale / 100.0;
+            } else {
+                if (sh.fitToWidth == 1 && totalColW > gridContentW && totalColW > 1.0) {
+                    double hScale = gridContentW / totalColW;
+                    if (hScale < fontScale) { fontScale = hScale; }
+                }
+                if (sh.fitToHeight == 1 && totalRowH > gridContentH && totalRowH > 1.0) {
+                    double vScale = gridContentH / totalRowH;
+                    if (vScale < fontScale) { fontScale = vScale; }
+                }
+                if (fontScale < 1.0 && fontScale < 0.25) { fontScale = 0.25; }
             }
-            if (sh.fitToHeight == 1 && totalRowH > gridContentH && totalRowH > 1.0) {
-                double vScale = gridContentH / totalRowH;
-                if (vScale < fontScale) { fontScale = vScale; }
-            }
-            if (fontScale < 1.0) {
-                if (fontScale < 0.25) { fontScale = 0.25; }
+            if (fontScale != 1.0) {
                 for (int c = 0; c <= calcMaxC; c = c + 1) {
                     colW[c] = colW[c] * fontScale;
                 }
@@ -484,16 +489,30 @@ public static class XlsxPdfExporter {
             }
 
             bool tileTruncated = false;
-            for (int rp = 0; rp < rowStarts.Count; rp = rp + 1) {
-                int rCnt = (validRepRow && rowStarts[rp] > repR1) ? (repR1 - repR0 + 1) : 0;
-                for (int cp = 0; cp < colStarts.Count; cp = cp + 1) {
-                    if (sheetTiles.Count >= 500) { tileTruncated = true; break; }
-                    int cCnt = (validRepCol && colStarts[cp] > repC1) ? (repC1 - repC0 + 1) : 0;
-                    sheetTiles.Add(new XlsxPdfTile(colW, rowH,
-                        rowStarts[rp], rowEnds[rp], repR0, rCnt,
-                        colStarts[cp], colEnds[cp], repC0, cCnt, fontScale));
+            if (sh.pageOrder == 1) {
+                for (int rp = 0; rp < rowStarts.Count; rp = rp + 1) {
+                    int rCnt = (validRepRow && rowStarts[rp] > repR1) ? (repR1 - repR0 + 1) : 0;
+                    for (int cp = 0; cp < colStarts.Count; cp = cp + 1) {
+                        if (sheetTiles.Count >= 500) { tileTruncated = true; break; }
+                        int cCnt = (validRepCol && colStarts[cp] > repC1) ? (repC1 - repC0 + 1) : 0;
+                        sheetTiles.Add(new XlsxPdfTile(colW, rowH,
+                            rowStarts[rp], rowEnds[rp], repR0, rCnt,
+                            colStarts[cp], colEnds[cp], repC0, cCnt, fontScale));
+                    }
+                    if (sheetTiles.Count >= 500) { break; }
                 }
-                if (sheetTiles.Count >= 500) { break; }
+            } else {
+                for (int cp = 0; cp < colStarts.Count; cp = cp + 1) {
+                    int cCnt = (validRepCol && colStarts[cp] > repC1) ? (repC1 - repC0 + 1) : 0;
+                    for (int rp = 0; rp < rowStarts.Count; rp = rp + 1) {
+                        if (sheetTiles.Count >= 500) { tileTruncated = true; break; }
+                        int rCnt = (validRepRow && rowStarts[rp] > repR1) ? (repR1 - repR0 + 1) : 0;
+                        sheetTiles.Add(new XlsxPdfTile(colW, rowH,
+                            rowStarts[rp], rowEnds[rp], repR0, rCnt,
+                            colStarts[cp], colEnds[cp], repC0, cCnt, fontScale));
+                    }
+                    if (sheetTiles.Count >= 500) { break; }
+                }
             }
             if (tileTruncated && warnings != null) {
                 warnings.Add("工作表「" + sh.name + "」分页总数超过 500 页上限，已截断后续页。");
@@ -512,10 +531,12 @@ public static class XlsxPdfExporter {
         int totalSheetPages = sheetTiles.Count;
         for (int ti = 0; ti < totalSheetPages; ti = ti + 1) {
             XlsxPdfTile t = sheetTiles[ti];
+            int pageNum = (sh.useFirstPageNumber && sh.firstPageNumber >= 1)
+                ? (sh.firstPageNumber + ti) : (ti + 1);
             XlsxPdfExporter.RenderTile(canvas, wb, sh, t.colW, t.rowH,
                 t.r0, t.r1, t.repR0, t.repRCount, t.c0, t.c1, t.repC0, t.repCCount,
                 pageW, pageH, marginL, marginR, marginT, contentW, contentH,
-                defFont, t.fontScale, ti + 1, totalSheetPages, fmtCache, mergeMap, largeMerges, watermarkText);
+                defFont, t.fontScale, pageNum, totalSheetPages, ti == 0, fmtCache, mergeMap, largeMerges, watermarkText);
         }
     }
 
@@ -535,10 +556,10 @@ public static class XlsxPdfExporter {
         int r0, int r1, int repR0, int repRCount, int c0, int c1, int repC0, int repCCount,
         double pageW, double pageH, double marginL, double marginR, double marginT,
         double contentW, double contentH,
-        double defFont, double fontScale, int seq, int totalPages, FormatCodeCache fmtCache,
+        double defFont, double fontScale, int seq, int totalPages, bool isFirstTile, FormatCodeCache fmtCache,
         Dictionary<long, XlsxMergedSpan> mergeMap, List<XlsxMergedSpan> largeMerges, string watermarkText) {
         canvas.AddPage(pageW, pageH);
-        if (seq == 1) {
+        if (isFirstTile) {
             canvas.AddBookmark(sh.name, canvas.PageCount() - 1, 0.0, 0);
         }
         double gridX = marginL;
