@@ -335,6 +335,39 @@ public static class PptxPdfExporter {
         if (slide != null && slide.shapes != null) {
             PptxPdfExporter.RenderShapeList(canvas, pres, slide, clrMap, slide.shapes, false, shapeStroke, defaultInk, slideNum);
         }
+        PptxPdfExporter.RenderSlideFooterBar(canvas, pres, slide, slideNum);
+    }
+
+    static void RenderSlideFooterBar(PdfCanvas canvas, Presentation pres, Slide slide, int slideNum) {
+        if (canvas == null || pres == null || slide == null) { return; }
+        int slideIdx = 0 - 1;
+        for (int i = 0; i < pres.slides.Count; i = i + 1) {
+            if (pres.slides[i] == slide) { slideIdx = i; break; }
+        }
+        if (slideIdx < 0 || !pres.ShouldShowFooterOnSlide(slideIdx)) { return; }
+
+        double slideW = Units.PointsFromEmu(pres.slideW > 0 ? pres.slideW : 12192000);
+        double slideH = Units.PointsFromEmu(pres.slideH > 0 ? pres.slideH : 6858000);
+        double padX = slideW * 0.045;
+        double ftrY = slideH - slideH * 0.035;
+        double fontPt = 10.0;
+        PdfColor ink = PdfColor.FromRgb(102, 102, 102);
+
+        if (pres.showDateTime && pres.dateTimeText != null && pres.dateTimeText.Length > 0
+            && !Presentation.SlideHasPlaceholderType(slide, "dt")) {
+            canvas.DrawTextRun(padX, ftrY, pres.dateTimeText, fontPt, ink, false, false, false, false);
+        }
+        if (pres.showFooter && pres.footerText != null && pres.footerText.Length > 0
+            && !Presentation.SlideHasPlaceholderType(slide, "ftr")) {
+            double cw = PdfFontMetrics.MeasureString(pres.footerText, fontPt, false);
+            canvas.DrawTextRun((slideW - cw) * 0.5, ftrY, pres.footerText, fontPt, ink, false, false, false, false);
+        }
+        if (pres.showSlideNumber && !Presentation.SlideHasPlaceholderType(slide, "sldNum")) {
+            int disp = slideNum >= 0 ? slideNum : pres.SlideNumberAt(slideIdx);
+            string numStr = disp.ToString();
+            double nw = PdfFontMetrics.MeasureString(numStr, fontPt, false);
+            canvas.DrawTextRun(slideW - padX - nw, ftrY, numStr, fontPt, ink, false, false, false, false);
+        }
     }
 
     static void RenderShapeList(PdfCanvas canvas, Presentation pres, Slide slide,
