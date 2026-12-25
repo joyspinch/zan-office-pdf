@@ -294,7 +294,10 @@ public static class PptxPdfExporter {
     }
 
     static PdfColor ResolveSlideBgColor(Slide slide, PptSlideLayout layout, PptSlideMaster master) {
-        if (slide != null && !slide.resolvedBgColor.IsNone()) {
+        if (slide != null && !slide.bgColor.IsNone()) {
+            return PdfCanvas.ColorFromArgb(slide.bgColor, PdfColor.White);
+        }
+        if (slide != null && !slide.bgDirty && !slide.resolvedBgColor.IsNone()) {
             return PdfCanvas.ColorFromArgb(slide.resolvedBgColor, PdfColor.White);
         }
         if (layout != null) {
