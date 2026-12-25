@@ -608,7 +608,7 @@ public static class XlsxPdfExporter {
             int pageIdx = gridPageCount + cpi;
             int pageNum = (sh.useFirstPageNumber && sh.firstPageNumber >= 1)
                 ? (sh.firstPageNumber + pageIdx) : (pageIdx + 1);
-            XlsxPdfExporter.RenderCommentsPage(canvas, sh, validComments,
+            XlsxPdfExporter.RenderCommentsPage(canvas, wb, sh, validComments,
                 commentStarts[cpi], commentEnds[cpi],
                 pageW, pageH, marginL, marginR, marginT, contentW, contentH,
                 pageNum, totalSheetPages, watermarkText);
@@ -626,7 +626,7 @@ public static class XlsxPdfExporter {
         return "[" + addr + "] " + body;
     }
 
-    static void RenderCommentsPage(PdfCanvas canvas, Sheet sh, List<CellComment> comments,
+    static void RenderCommentsPage(PdfCanvas canvas, Workbook wb, Sheet sh, List<CellComment> comments,
         int startIdx, int endIdx,
         double pageW, double pageH, double marginL, double marginR, double marginT,
         double contentW, double contentH, int seq, int totalPages, string watermarkText) {
@@ -646,7 +646,9 @@ public static class XlsxPdfExporter {
                 string hL = "";
                 string hC = "";
                 string hR = "";
-                SheetHeaderFooter.ParseAndExpand(effHdr, seq, totalPages, sh.name, "", "", "",
+                SheetHeaderFooter.ParseAndExpandEx(effHdr, seq, totalPages, sh.name,
+                    wb != null ? wb.DisplayFileName() : "", wb != null ? wb.DisplayFileDir() : "",
+                    SheetHeaderFooter.FormatLocalDate(), SheetHeaderFooter.FormatLocalTime(),
                     out hL, out hC, out hR);
                 PdfColor hdrCol = bw ? PdfColor.Black : PdfColor.FromRgb(40, 40, 40);
                 if (hL.Length > 0) {
@@ -711,7 +713,9 @@ public static class XlsxPdfExporter {
             string fL = "";
             string fC = "";
             string fR = "";
-            SheetHeaderFooter.ParseAndExpand(effFtr, seq, totalPages, sh.name, "", "", "",
+            SheetHeaderFooter.ParseAndExpandEx(effFtr, seq, totalPages, sh.name,
+                wb != null ? wb.DisplayFileName() : "", wb != null ? wb.DisplayFileDir() : "",
+                SheetHeaderFooter.FormatLocalDate(), SheetHeaderFooter.FormatLocalTime(),
                 out fL, out fC, out fR);
             double ftrDistPt = (sh != null && sh.marginFooterIn >= 0.0) ? (sh.marginFooterIn * 72.0) : 21.6;
             if (ftrDistPt < 4.0) { ftrDistPt = 4.0; }
@@ -829,7 +833,9 @@ public static class XlsxPdfExporter {
                 string hL = "";
                 string hC = "";
                 string hR = "";
-                SheetHeaderFooter.ParseAndExpand(effHdr, seq, totalPages, sh.name, "", "", "",
+                SheetHeaderFooter.ParseAndExpandEx(effHdr, seq, totalPages, sh.name,
+                    wb != null ? wb.DisplayFileName() : "", wb != null ? wb.DisplayFileDir() : "",
+                    SheetHeaderFooter.FormatLocalDate(), SheetHeaderFooter.FormatLocalTime(),
                     out hL, out hC, out hR);
                 PdfColor hdrCol = bw ? PdfColor.Black : PdfColor.FromRgb(40, 40, 40);
                 if (hL.Length > 0) {
@@ -1331,7 +1337,9 @@ public static class XlsxPdfExporter {
             string fL = "";
             string fC = "";
             string fR = "";
-            SheetHeaderFooter.ParseAndExpand(effFtr, seq, totalPages, sh.name, "", "", "",
+            SheetHeaderFooter.ParseAndExpandEx(effFtr, seq, totalPages, sh.name,
+                wb != null ? wb.DisplayFileName() : "", wb != null ? wb.DisplayFileDir() : "",
+                SheetHeaderFooter.FormatLocalDate(), SheetHeaderFooter.FormatLocalTime(),
                 out fL, out fC, out fR);
             double ftrDistPt = (sh != null && sh.marginFooterIn >= 0.0) ? (sh.marginFooterIn * 72.0) : 21.6;
             if (ftrDistPt < 4.0) { ftrDistPt = 4.0; }
