@@ -36,4 +36,10 @@ public class PdfCanvasPage {
         if (!PdfTextEncoding.IsSafePdfUri(uri)) { return; }
         this.links.Add(new PdfLinkAnnot(x, y, w, h, uri));
     }
+
+    public void AddInternalLinkAnnot(double x, double y, double w, double h, int targetPageIndex) {
+        if (targetPageIndex < 0 || w <= 0.0 || h <= 0.0) { return; }
+        if ((x - x) != 0.0 || (y - y) != 0.0 || (w - w) != 0.0 || (h - h) != 0.0) { return; }
+        this.links.Add(new PdfLinkAnnot(x, y, w, h, targetPageIndex));
+    }
 }

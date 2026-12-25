@@ -597,9 +597,16 @@ class PdfCanvasWriter {
                 this.WriteNum(x2);
                 this.ms.WriteByte(32);
                 this.WriteNum(y2);
-                this.ms.Write("] /Border [0 0 0] /A << /S /URI /URI (");
-                this.ms.Write(PdfTextEncoding.EncodePdfUri(la.uri));
-                this.ms.Write(") >> >>\nendobj\n");
+                this.ms.Write("] /Border [0 0 0]");
+                if (la.targetPageIndex >= 0 && la.targetPageIndex < this.pages.Count) {
+                    this.ms.Write(" /A << /S /GoTo /D [");
+                    this.WriteInt(this.firstPageObj + la.targetPageIndex * 2);
+                    this.ms.Write(" 0 R /Fit] >> >>\nendobj\n");
+                } else {
+                    this.ms.Write(" /A << /S /URI /URI (");
+                    this.ms.Write(PdfTextEncoding.EncodePdfUri(la.uri));
+                    this.ms.Write(") >> >>\nendobj\n");
+                }
             }
         }
     }

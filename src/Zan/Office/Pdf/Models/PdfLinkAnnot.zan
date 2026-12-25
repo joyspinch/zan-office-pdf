@@ -15,6 +15,7 @@ public class PdfLinkAnnot {
     public double w;
     public double h;
     public string uri;
+    public int targetPageIndex;
 
     public PdfLinkAnnot(double x, double y, double w, double h, string uri) {
         this.x = x;
@@ -22,5 +23,15 @@ public class PdfLinkAnnot {
         this.w = w;
         this.h = h;
         this.uri = uri == null ? "" : uri;
+        this.targetPageIndex = -1;
+    }
+
+    public PdfLinkAnnot(double x, double y, double w, double h, int targetPageIndex) {
+        this.x = x;
+        this.y = y;
+        this.w = w;
+        this.h = h;
+        this.uri = "";
+        this.targetPageIndex = targetPageIndex;
     }
 }

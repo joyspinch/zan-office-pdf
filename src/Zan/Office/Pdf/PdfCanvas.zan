@@ -388,6 +388,11 @@ public class PdfCanvas {
         this.current.AddLinkAnnot(x, y, w, h, uri);
     }
 
+    public void AddInternalLinkAnnotation(double x, double y, double w, double h, int targetPageIndex) {
+        if (this.current == null || targetPageIndex < 0 || w <= 0.0 || h <= 0.0) { return; }
+        this.current.AddInternalLinkAnnot(x, y, w, h, targetPageIndex);
+    }
+
     // ---- 颜色转换 ----
 
     public static PdfColor ColorFromArgb(Argb c, PdfColor fallback) {
