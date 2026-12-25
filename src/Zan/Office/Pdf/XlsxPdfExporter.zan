@@ -564,6 +564,7 @@ public static class XlsxPdfExporter {
         }
         double gridX = marginL;
         double gridY = marginT + XlsxPdfExporter.HeaderGap;
+        bool bw = sh != null && sh.blackAndWhite;
 
         // 顶部工作表标题 + 分页指示（若配置了自定义打印页眉或首页不同则按 ECMA-376 展开渲染）。
         bool useCustomHdr = sh.HasAnyPrintHeader() || (sh.headerFooterDifferentFirst && isFirstTile);
@@ -575,7 +576,7 @@ public static class XlsxPdfExporter {
                 string hR = "";
                 SheetHeaderFooter.ParseAndExpand(effHdr, seq, totalPages, sh.name, "", "", "",
                     out hL, out hC, out hR);
-                PdfColor hdrCol = PdfColor.FromRgb(40, 40, 40);
+                PdfColor hdrCol = bw ? PdfColor.Black : PdfColor.FromRgb(40, 40, 40);
                 if (hL.Length > 0) {
                     canvas.DrawTextRun(gridX, marginT + 8.0, hL, 9.0, hdrCol, false, false, false, false);
                 }
@@ -590,12 +591,12 @@ public static class XlsxPdfExporter {
             }
         } else {
             canvas.DrawTextRun(gridX, marginT + 8.0,
-                sh.name, 10.5, PdfColor.FromRgb(40, 40, 40), true, false, false, false);
+                sh.name, 10.5, bw ? PdfColor.Black : PdfColor.FromRgb(40, 40, 40), true, false, false, false);
             string pgLabel = "第 " + seq.ToString() + " / " + totalPages.ToString() + " 页";
             double pgLabelW = PdfFontMetrics.MeasureString(pgLabel, 9.0, false);
             canvas.DrawTextRun(pageW - marginR - pgLabelW,
                 marginT + 8.0,
-                pgLabel, 9.0, PdfColor.Gray(0.45), false, false, false, false);
+                pgLabel, 9.0, bw ? PdfColor.Black : PdfColor.Gray(0.45), false, false, false, false);
         }
 
         // 本页行列起止坐标数组（相对本页网格；repRCount/repCCount > 0 时先放重复标题行/列）。
@@ -648,14 +649,14 @@ public static class XlsxPdfExporter {
             rowY[ri + 1] = cur;
         }
 
-        PdfColor gridColor = PdfColor.FromRgb(216, 222, 228);
-        PdfColor defaultInk = PdfColor.FromRgb(30, 30, 30);
+        PdfColor gridColor = bw ? PdfColor.FromRgb(128, 128, 128) : PdfColor.FromRgb(216, 222, 228);
+        PdfColor defaultInk = bw ? PdfColor.Black : PdfColor.FromRgb(30, 30, 30);
 
         // 0.5 打印行号列标（ECMA-376 printOptions headings="1"）。
         if (sh.printHeadings) {
-            PdfColor hFill = PdfColor.FromRgb(243, 244, 246);
-            PdfColor hBorder = PdfColor.FromRgb(209, 213, 219);
-            PdfColor hInk = PdfColor.FromRgb(75, 85, 99);
+            PdfColor hFill = bw ? PdfColor.White : PdfColor.FromRgb(243, 244, 246);
+            PdfColor hBorder = bw ? PdfColor.Black : PdfColor.FromRgb(209, 213, 219);
+            PdfColor hInk = bw ? PdfColor.Black : PdfColor.FromRgb(75, 85, 99);
             double hFont = 8.0;
             PdfFontMetrics hfm = new PdfFontMetrics(hFont, false, false, "", "");
             double hBaseOff = (headRowH - (hfm.Ascent() + hfm.Descent())) * 0.5 + hfm.Ascent();
@@ -741,11 +742,13 @@ public static class XlsxPdfExporter {
                     int barColor = 0;
                     int cfIcon = 0;
                     bool hasCf = sh.EvaluateCondFormatEx(ms.minRow, ms.minCol, out cfFill, out cfFont, out barRatio, out barColor, out cfIcon);
-                    if (hasCf && cfFill != 0) {
-                        canvas.FillRect(cx, cy, mw, mh,
-                            PdfCanvas.ColorFromArgb(new Argb(cfFill), PdfColor.White));
-                    } else {
-                        XlsxPdfExporter.FillCellBackground(canvas, mst, cx, cy, mw, mh);
+                    if (!bw) {
+                        if (hasCf && cfFill != 0) {
+                            canvas.FillRect(cx, cy, mw, mh,
+                                PdfCanvas.ColorFromArgb(new Argb(cfFill), PdfColor.White));
+                        } else {
+                            XlsxPdfExporter.FillCellBackground(canvas, mst, cx, cy, mw, mh);
+                        }
                     }
                     if (hasCf && (barRatio > 0.0 || barColor != 0) && mw > 4.0 && mh > 4.0) {
                         XlsxPdfExporter.DrawPdfDataBar(canvas, sh, ms.minRow, ms.minCol, cx, cy, mw, mh, barRatio, barColor);
@@ -758,18 +761,20 @@ public static class XlsxPdfExporter {
                     int barColor = 0;
                     int cfIcon = 0;
                     bool hasCf = sh.EvaluateCondFormatEx(r, c, out cfFill, out cfFont, out barRatio, out barColor, out cfIcon);
-                    if (hasCf && cfFill != 0) {
-                        canvas.FillRect(cx, cy, cw, ch,
-                            PdfCanvas.ColorFromArgb(new Argb(cfFill), PdfColor.White));
-                    } else if (st != null && !st.fillColor.IsNone()) {
-                        XlsxPdfExporter.FillCellBackground(canvas, st, cx, cy, cw, ch);
-                    } else {
-                        int tblBg = XlsxPdfExporter.ResolveTablePdfBg(sh, r, c);
-                        if (tblBg != 0) {
+                    if (!bw) {
+                        if (hasCf && cfFill != 0) {
                             canvas.FillRect(cx, cy, cw, ch,
-                                PdfCanvas.ColorFromArgb(new Argb(tblBg), PdfColor.White));
-                        } else {
+                                PdfCanvas.ColorFromArgb(new Argb(cfFill), PdfColor.White));
+                        } else if (st != null && !st.fillColor.IsNone()) {
                             XlsxPdfExporter.FillCellBackground(canvas, st, cx, cy, cw, ch);
+                        } else {
+                            int tblBg = XlsxPdfExporter.ResolveTablePdfBg(sh, r, c);
+                            if (tblBg != 0) {
+                                canvas.FillRect(cx, cy, cw, ch,
+                                    PdfCanvas.ColorFromArgb(new Argb(tblBg), PdfColor.White));
+                            } else {
+                                XlsxPdfExporter.FillCellBackground(canvas, st, cx, cy, cw, ch);
+                            }
                         }
                     }
                     if (hasCf && (barRatio > 0.0 || barColor != 0) && cw > 4.0 && ch > 4.0) {
@@ -914,28 +919,28 @@ public static class XlsxPdfExporter {
                 bool allowRight = ms == null || c == ms.maxCol || c == segMaxC;
                 if (allowTop) {
                     BorderStyle bsT = (st != null && st.borderTop != BorderStyle.None) ? st.borderTop : (mst != null ? mst.borderTop : BorderStyle.None);
-                    Argb bcT = (st != null && st.borderTop != BorderStyle.None) ? st.borderTopColor : (mst != null ? mst.borderTopColor : Argb.None());
+                    Argb bcT = bw ? Argb.None() : ((st != null && st.borderTop != BorderStyle.None) ? st.borderTopColor : (mst != null ? mst.borderTopColor : Argb.None()));
                     if (bsT != BorderStyle.None) {
                         XlsxPdfExporter.DrawBorderEdge(canvas, cx, cy, cxRight, cy, bsT, bcT, true);
                     }
                 }
                 if (allowBot) {
                     BorderStyle bsB = (st != null && st.borderBottom != BorderStyle.None) ? st.borderBottom : (mst != null ? mst.borderBottom : BorderStyle.None);
-                    Argb bcB = (st != null && st.borderBottom != BorderStyle.None) ? st.borderBottomColor : (mst != null ? mst.borderBottomColor : Argb.None());
+                    Argb bcB = bw ? Argb.None() : ((st != null && st.borderBottom != BorderStyle.None) ? st.borderBottomColor : (mst != null ? mst.borderBottomColor : Argb.None()));
                     if (bsB != BorderStyle.None) {
                         XlsxPdfExporter.DrawBorderEdge(canvas, cx, cyBot, cxRight, cyBot, bsB, bcB, true);
                     }
                 }
                 if (allowLeft) {
                     BorderStyle bsL = (st != null && st.borderLeft != BorderStyle.None) ? st.borderLeft : (mst != null ? mst.borderLeft : BorderStyle.None);
-                    Argb bcL = (st != null && st.borderLeft != BorderStyle.None) ? st.borderLeftColor : (mst != null ? mst.borderLeftColor : Argb.None());
+                    Argb bcL = bw ? Argb.None() : ((st != null && st.borderLeft != BorderStyle.None) ? st.borderLeftColor : (mst != null ? mst.borderLeftColor : Argb.None()));
                     if (bsL != BorderStyle.None) {
                         XlsxPdfExporter.DrawBorderEdge(canvas, cx, cy, cx, cyBot, bsL, bcL, false);
                     }
                 }
                 if (allowRight) {
                     BorderStyle bsR = (st != null && st.borderRight != BorderStyle.None) ? st.borderRight : (mst != null ? mst.borderRight : BorderStyle.None);
-                    Argb bcR = (st != null && st.borderRight != BorderStyle.None) ? st.borderRightColor : (mst != null ? mst.borderRightColor : Argb.None());
+                    Argb bcR = bw ? Argb.None() : ((st != null && st.borderRight != BorderStyle.None) ? st.borderRightColor : (mst != null ? mst.borderRightColor : Argb.None()));
                     if (bsR != BorderStyle.None) {
                         XlsxPdfExporter.DrawBorderEdge(canvas, cxRight, cy, cxRight, cyBot, bsR, bcR, false);
                     }
@@ -1000,7 +1005,7 @@ public static class XlsxPdfExporter {
             SheetHeaderFooter.ParseAndExpand(effFtr, seq, totalPages, sh.name, "", "", "",
                 out fL, out fC, out fR);
             double ftrY = gridY + contentH + 10.0;
-            PdfColor ftrCol = PdfColor.Gray(0.42);
+            PdfColor ftrCol = bw ? PdfColor.Black : PdfColor.Gray(0.42);
             if (fL.Length > 0) {
                 canvas.DrawTextRun(gridX, ftrY, fL, 8.5, ftrCol, false, false, false, false);
             }
@@ -1053,10 +1058,11 @@ public static class XlsxPdfExporter {
 
     static void RenderChartOnPdf(PdfCanvas canvas, Sheet sh, SheetChart ch,
         double x, double y, double w, double h) {
+        bool bw = sh != null && sh.blackAndWhite;
         canvas.FillRoundRect(x, y, w, h, 4.0, PdfColor.White);
-        canvas.StrokeRoundRect(x, y, w, h, 4.0, PdfColor.FromRgb(203, 213, 225), 0.75);
+        canvas.StrokeRoundRect(x, y, w, h, 4.0, bw ? PdfColor.Black : PdfColor.FromRgb(203, 213, 225), 0.75);
         string title = (ch.title != null && ch.title != "") ? ch.title : "图表";
-        canvas.DrawTextRun(x + 10.0, y + 15.0, title, 9.5, PdfColor.FromRgb(30, 41, 59), true, false, false, false);
+        canvas.DrawTextRun(x + 10.0, y + 15.0, title, 9.5, bw ? PdfColor.Black : PdfColor.FromRgb(30, 41, 59), true, false, false, false);
 
         // 提取多系列数值与标签
         SheetChartData cd = SheetChartData.Extract(sh, ch, 24);
@@ -1064,24 +1070,42 @@ public static class XlsxPdfExporter {
         List<double> values = cd.series[0].values;
 
         PdfColor[] palette = new PdfColor[6];
-        palette[0] = PdfColor.FromRgb(37, 99, 235);
-        palette[1] = PdfColor.FromRgb(16, 185, 129);
-        palette[2] = PdfColor.FromRgb(245, 158, 11);
-        palette[3] = PdfColor.FromRgb(239, 68, 68);
-        palette[4] = PdfColor.FromRgb(139, 92, 246);
-        palette[5] = PdfColor.FromRgb(6, 182, 212);
+        if (bw) {
+            palette[0] = PdfColor.FromRgb(32, 32, 32);
+            palette[1] = PdfColor.FromRgb(96, 96, 96);
+            palette[2] = PdfColor.FromRgb(144, 144, 144);
+            palette[3] = PdfColor.FromRgb(64, 64, 64);
+            palette[4] = PdfColor.FromRgb(176, 176, 176);
+            palette[5] = PdfColor.FromRgb(112, 112, 112);
+        } else {
+            palette[0] = PdfColor.FromRgb(37, 99, 235);
+            palette[1] = PdfColor.FromRgb(16, 185, 129);
+            palette[2] = PdfColor.FromRgb(245, 158, 11);
+            palette[3] = PdfColor.FromRgb(239, 68, 68);
+            palette[4] = PdfColor.FromRgb(139, 92, 246);
+            palette[5] = PdfColor.FromRgb(6, 182, 212);
+        }
 
         PdfColor[] softPalette = new PdfColor[6];
-        softPalette[0] = PdfColor.FromRgb(191, 219, 254);
-        softPalette[1] = PdfColor.FromRgb(167, 243, 208);
-        softPalette[2] = PdfColor.FromRgb(253, 230, 138);
-        softPalette[3] = PdfColor.FromRgb(254, 202, 202);
-        softPalette[4] = PdfColor.FromRgb(221, 214, 254);
-        softPalette[5] = PdfColor.FromRgb(165, 243, 252);
+        if (bw) {
+            softPalette[0] = PdfColor.FromRgb(196, 196, 196);
+            softPalette[1] = PdfColor.FromRgb(216, 216, 216);
+            softPalette[2] = PdfColor.FromRgb(232, 232, 232);
+            softPalette[3] = PdfColor.FromRgb(180, 180, 180);
+            softPalette[4] = PdfColor.FromRgb(224, 224, 224);
+            softPalette[5] = PdfColor.FromRgb(208, 208, 208);
+        } else {
+            softPalette[0] = PdfColor.FromRgb(191, 219, 254);
+            softPalette[1] = PdfColor.FromRgb(167, 243, 208);
+            softPalette[2] = PdfColor.FromRgb(253, 230, 138);
+            softPalette[3] = PdfColor.FromRgb(254, 202, 202);
+            softPalette[4] = PdfColor.FromRgb(221, 214, 254);
+            softPalette[5] = PdfColor.FromRgb(165, 243, 252);
+        }
 
-        PdfColor mutedInk = PdfColor.FromRgb(100, 116, 139);
-        PdfColor gridCol = PdfColor.FromRgb(226, 232, 240);
-        PdfColor axisCol = PdfColor.FromRgb(148, 163, 184);
+        PdfColor mutedInk = bw ? PdfColor.Black : PdfColor.FromRgb(100, 116, 139);
+        PdfColor gridCol = bw ? PdfColor.FromRgb(180, 180, 180) : PdfColor.FromRgb(226, 232, 240);
+        PdfColor axisCol = bw ? PdfColor.Black : PdfColor.FromRgb(148, 163, 184);
 
         // 多系列时在标题行下方绘制紧凑图例（饼图使用右侧分类图例）
         bool hasLegend = ch.chartKind != SheetChartKind.Pie && cd.series.Count > 1 && h >= 84.0;
@@ -1183,7 +1207,7 @@ public static class XlsxPdfExporter {
                     rxs[k] = rcx + rr * Math.Cos(ang);
                     rys[k] = rcy + rr * Math.Sin(ang);
                 }
-                canvas.FillStrokePolygon(rxs, rys, n, false, PdfColor.White, true, PdfColor.FromRgb(203, 213, 225), 0.5);
+                canvas.FillStrokePolygon(rxs, rys, n, false, PdfColor.White, true, bw ? PdfColor.FromRgb(160, 160, 160) : PdfColor.FromRgb(203, 213, 225), 0.5);
             }
             for (int si = 0; si < cd.series.Count; si = si + 1) {
                 List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
@@ -1344,7 +1368,7 @@ public static class XlsxPdfExporter {
                 if (ty0 > py + ph) { ty0 = py + ph; }
                 if (ty1 < py) { ty1 = py; }
                 if (ty1 > py + ph) { ty1 = py + ph; }
-                canvas.DrawLine(tx0, ty0, tx1, ty1, PdfColor.FromRgb(220, 38, 38), 1.0, true);
+                canvas.DrawLine(tx0, ty0, tx1, ty1, bw ? PdfColor.Black : PdfColor.FromRgb(220, 38, 38), 1.0, true);
             }
         }
         canvas.PopClip();
@@ -1460,6 +1484,8 @@ public static class XlsxPdfExporter {
                 ink = PdfCanvas.ColorFromArgb(new Argb(cfFont), ink);
             }
         }
+        bool bw = sh != null && sh.blackAndWhite;
+        if (bw) { ink = PdfColor.Black; }
         if (cfIcon > 0 && w > 12.0 && h > 6.0) {
             XlsxPdfExporter.DrawPdfIconSet(canvas, sh, r, c, x, y, h, cfIcon);
         }
@@ -1516,7 +1542,7 @@ public static class XlsxPdfExporter {
                 bool rU = rr.underline || underline;
                 bool rS = rr.strike || strikeout;
                 string rFn = (rr.fontName != null && rr.fontName.Length > 0) ? rr.fontName : cellFont;
-                PdfColor rInk = rr.colorArgb != 0 ? PdfCanvas.ColorFromArgb(new Argb(rr.colorArgb), ink) : ink;
+                PdfColor rInk = bw ? PdfColor.Black : (rr.colorArgb != 0 ? PdfCanvas.ColorFromArgb(new Argb(rr.colorArgb), ink) : ink);
                 canvas.DrawTextRunEx(curX, baseY, rr.text, rPt, rInk, rB, rI, rU, rS, rFn, rFn);
                 if (rPt == fontPt && rB == bold && rI == italic && rFn == cellFont) {
                     curX = curX + fm.Measure(rr.text);
@@ -1586,7 +1612,7 @@ public static class XlsxPdfExporter {
                         bool rU = rr.underline || underline;
                         bool rS = rr.strike || strikeout;
                         string rFn = (rr.fontName != null && rr.fontName.Length > 0) ? rr.fontName : cellFont;
-                        PdfColor rInk = rr.colorArgb != 0 ? PdfCanvas.ColorFromArgb(new Argb(rr.colorArgb), ink) : ink;
+                        PdfColor rInk = bw ? PdfColor.Black : (rr.colorArgb != 0 ? PdfCanvas.ColorFromArgb(new Argb(rr.colorArgb), ink) : ink);
                         canvas.DrawTextRunEx(curX, baseY, seg, rPt, rInk, rB, rI, rU, rS, rFn, rFn);
                         if (rPt == fontPt && rB == bold && rI == italic && rFn == cellFont) {
                             curX = curX + fm.Measure(seg);
@@ -1673,9 +1699,10 @@ public static class XlsxPdfExporter {
         double innerW = cw - 3.0;
         double innerH = ch - 4.0;
         if (innerW <= 1.0 || innerH <= 1.0) { return; }
-        PdfColor posCol = PdfCanvas.ColorFromArgb(new Argb(barColor), PdfColor.FromRgb(99, 142, 198));
-        PdfColor negCol = PdfColor.FromRgb(214, 62, 58);
-        PdfColor axisCol = PdfColor.FromRgb(100, 108, 122);
+        bool bw = sh != null && sh.blackAndWhite;
+        PdfColor posCol = bw ? PdfColor.FromRgb(140, 140, 140) : PdfCanvas.ColorFromArgb(new Argb(barColor), PdfColor.FromRgb(99, 142, 198));
+        PdfColor negCol = bw ? PdfColor.FromRgb(80, 80, 80) : PdfColor.FromRgb(214, 62, 58);
+        PdfColor axisCol = bw ? PdfColor.Black : PdfColor.FromRgb(100, 108, 122);
 
         Cell cell = sh != null ? sh.GetCell(r, c) : null;
         if (sh != null && sh.condFormats != null && cell != null && cell.kind == CellValueKind.Number) {
@@ -1748,8 +1775,10 @@ public static class XlsxPdfExporter {
                 }
             }
         }
-        PdfColor col = cfIcon >= 3 ? PdfColor.FromRgb(22, 163, 74)
-            : (cfIcon == 2 ? PdfColor.FromRgb(234, 179, 8) : PdfColor.FromRgb(220, 38, 38));
+        bool bw = sh != null && sh.blackAndWhite;
+        PdfColor col = bw
+            ? (cfIcon >= 3 ? PdfColor.Black : (cfIcon == 2 ? PdfColor.FromRgb(110, 110, 110) : PdfColor.FromRgb(170, 170, 170)))
+            : (cfIcon >= 3 ? PdfColor.FromRgb(22, 163, 74) : (cfIcon == 2 ? PdfColor.FromRgb(234, 179, 8) : PdfColor.FromRgb(220, 38, 38)));
         double sz = 5.6;
         if (sz > h - 3.0) { sz = h - 3.0; }
         if (sz < 3.6) { sz = 3.6; }
@@ -1778,7 +1807,7 @@ public static class XlsxPdfExporter {
             return;
         }
         if (style == "3Flags") {
-            canvas.DrawLine(ix + 1.0, iy, ix + 1.0, iy + sz, PdfColor.FromRgb(71, 85, 105), 0.7, false);
+            canvas.DrawLine(ix + 1.0, iy, ix + 1.0, iy + sz, bw ? PdfColor.Black : PdfColor.FromRgb(71, 85, 105), 0.7, false);
             double[] xs = new double[3];
             double[] ys = new double[3];
             xs[0] = ix + 1.2; ys[0] = iy;
@@ -1802,17 +1831,17 @@ public static class XlsxPdfExporter {
         }
         if (style == "5Rating") {
             int filled = cfIcon >= 3 ? 5 : (cfIcon == 2 ? 3 : 1);
-            PdfColor dimCol = PdfColor.FromRgb(203, 213, 225);
-            double bw = (sz - 1.6) / 5.0;
-            if (bw < 0.7) { bw = 0.7; }
+            PdfColor dimCol = bw ? PdfColor.FromRgb(200, 200, 200) : PdfColor.FromRgb(203, 213, 225);
+            double barW = (sz - 1.6) / 5.0;
+            if (barW < 0.7) { barW = 0.7; }
             for (int b = 0; b < 5; b = b + 1) {
                 double bh = sz * ((double)(b + 1) / 5.0);
-                canvas.FillRect(ix + (double)b * (bw + 0.35), iy + sz - bh, bw, bh, b < filled ? col : dimCol);
+                canvas.FillRect(ix + (double)b * (barW + 0.35), iy + sz - bh, barW, bh, b < filled ? col : dimCol);
             }
             return;
         }
         if (style == "5Quarters") {
-            canvas.FillEllipse(ix, iy, sz, sz, PdfColor.FromRgb(226, 232, 240));
+            canvas.FillEllipse(ix, iy, sz, sz, bw ? PdfColor.FromRgb(220, 220, 220) : PdfColor.FromRgb(226, 232, 240));
             if (cfIcon >= 3) {
                 canvas.FillEllipse(ix, iy, sz, sz, col);
             } else if (cfIcon == 2) {
@@ -1870,11 +1899,12 @@ public static class XlsxPdfExporter {
         double ph = ch - padY * 2.0;
         if (pw <= 2.0 || ph <= 2.0) { return; }
 
-        PdfColor serCol = PdfCanvas.ColorFromArgb(new Argb(grp.seriesColor), PdfColor.FromRgb(37, 99, 235));
-        PdfColor negCol = PdfCanvas.ColorFromArgb(new Argb(grp.negativeColor), PdfColor.FromRgb(220, 38, 38));
-        PdfColor hiCol = PdfCanvas.ColorFromArgb(new Argb(grp.highColor), PdfColor.FromRgb(22, 163, 74));
-        PdfColor loCol = PdfCanvas.ColorFromArgb(new Argb(grp.lowColor), PdfColor.FromRgb(220, 38, 38));
-        PdfColor axisCol = PdfColor.FromRgb(148, 163, 184);
+        bool bw = sh != null && sh.blackAndWhite;
+        PdfColor serCol = bw ? PdfColor.Black : PdfCanvas.ColorFromArgb(new Argb(grp.seriesColor), PdfColor.FromRgb(37, 99, 235));
+        PdfColor negCol = bw ? PdfColor.FromRgb(96, 96, 96) : PdfCanvas.ColorFromArgb(new Argb(grp.negativeColor), PdfColor.FromRgb(220, 38, 38));
+        PdfColor hiCol = bw ? PdfColor.Black : PdfCanvas.ColorFromArgb(new Argb(grp.highColor), PdfColor.FromRgb(22, 163, 74));
+        PdfColor loCol = bw ? PdfColor.FromRgb(128, 128, 128) : PdfCanvas.ColorFromArgb(new Argb(grp.lowColor), PdfColor.FromRgb(220, 38, 38));
+        PdfColor axisCol = bw ? PdfColor.FromRgb(128, 128, 128) : PdfColor.FromRgb(148, 163, 184);
 
         canvas.PushClip(cx, cy, cw, ch);
         if (grp.kind == SparklineKind.WinLoss) {

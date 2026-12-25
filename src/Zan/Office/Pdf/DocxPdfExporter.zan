@@ -149,6 +149,8 @@ public static partial class DocxPdfExporter {
         canvas.AddPage(pageW, pageH);
         DocPdfFlowState flow = new DocPdfFlowState(pageW, pageH, mLeft, mTop, contentW, contentBottom,
             colCount, colW, colGap, colSep);
+        flow.SetPageBackground(doc.pageBgColor);
+        flow.FillCurrentPageBackground(canvas);
         Dictionary<int, int[]> listCounters = new Dictionary<int, int[]>();
         DocPdfFootnoteTracker fnTracker = new DocPdfFootnoteTracker(doc, contentW);
         DocxPdfExporter.RenderDocumentBody(canvas, doc, fnTracker, listCounters, flow, null, tocPageOverrides,

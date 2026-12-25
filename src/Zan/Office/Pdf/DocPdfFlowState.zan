@@ -369,6 +369,8 @@ class DocPdfFlowState {
     public List<double> bandBottomY;
     public List<bool> bandHasSep;
     public int activeBandIdx;
+    public bool hasPageBg;
+    public PdfColor pageBgColor;
 
     public DocPdfFlowState(double pw, double ph, double ml, double mt, double cw, double cb,
         int cols, double colw, double gap, bool sep) {
@@ -411,6 +413,8 @@ class DocPdfFlowState {
         this.bandBottomY = new List<double>();
         this.bandHasSep = new List<bool>();
         this.activeBandIdx = 0 - 1;
+        this.hasPageBg = false;
+        this.pageBgColor = PdfColor.White;
         this.pageMaxCol.Add(0);
         this.pageMaxY.Add(mt);
         this.pageWList.Add(pw);
@@ -505,6 +509,33 @@ class DocPdfFlowState {
         }
     }
 
+    static int HexVal(int ch) {
+        if (ch >= 48 && ch <= 57) { return ch - 48; }
+        if (ch >= 65 && ch <= 70) { return ch - 55; }
+        if (ch >= 97 && ch <= 102) { return ch - 87; }
+        return 0;
+    }
+
+    public void SetPageBackground(string hex) {
+        string norm = DocDocument.NormalizeHexColor(hex);
+        if (norm.Length != 6) {
+            this.hasPageBg = false;
+            this.pageBgColor = PdfColor.White;
+            return;
+        }
+        int r = DocPdfFlowState.HexVal((int)norm[0]) * 16 + DocPdfFlowState.HexVal((int)norm[1]);
+        int g = DocPdfFlowState.HexVal((int)norm[2]) * 16 + DocPdfFlowState.HexVal((int)norm[3]);
+        int b = DocPdfFlowState.HexVal((int)norm[4]) * 16 + DocPdfFlowState.HexVal((int)norm[5]);
+        this.hasPageBg = true;
+        this.pageBgColor = PdfColor.FromRgb(r, g, b);
+    }
+
+    public void FillCurrentPageBackground(PdfCanvas canvas) {
+        if (this.hasPageBg && canvas != null) {
+            canvas.FillRect(0.0, 0.0, this.pageW, this.pageH, this.pageBgColor);
+        }
+    }
+
     public void AdvanceColumnOrPage(PdfCanvas canvas, DocPdfFootnoteTracker fnTracker) {
         if (this.curCol + 1 < this.colCount) {
             this.curCol = this.curCol + 1;
@@ -512,6 +543,7 @@ class DocPdfFlowState {
             return;
         }
         canvas.AddPage(this.pageW, this.pageH);
+        this.FillCurrentPageBackground(canvas);
         int pIdx = canvas.PageCount() - 1;
         if (fnTracker != null) { fnTracker.EnsurePageSlot(pIdx); }
         this.EnsurePage(pIdx);
@@ -522,6 +554,7 @@ class DocPdfFlowState {
 
     public void BreakPage(PdfCanvas canvas, DocPdfFootnoteTracker fnTracker) {
         canvas.AddPage(this.pageW, this.pageH);
+        this.FillCurrentPageBackground(canvas);
         int pIdx = canvas.PageCount() - 1;
         if (fnTracker != null) { fnTracker.EnsurePageSlot(pIdx); }
         this.EnsurePage(pIdx);
