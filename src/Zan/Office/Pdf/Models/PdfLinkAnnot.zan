@@ -1,0 +1,26 @@
+using System;
+using System.Collections.Generic;
+using Zan.Drawing.Imaging.Codecs;
+using System.IO;
+using System.Text;
+using Zan.IO.Compression;
+using Zan.Pdf;
+using Zan.Office.Core;
+namespace Zan.Office.Pdf;
+
+// 页面超链接注释（左上角原点 pt，y 向下；ToBytes 时转换为 PDF 底部原点）。
+public class PdfLinkAnnot {
+    public double x;
+    public double y;
+    public double w;
+    public double h;
+    public string uri;
+
+    public PdfLinkAnnot(double x, double y, double w, double h, string uri) {
+        this.x = x;
+        this.y = y;
+        this.w = w;
+        this.h = h;
+        this.uri = uri == null ? "" : uri;
+    }
+}

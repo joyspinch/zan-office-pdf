@@ -1,0 +1,128 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Zan.IO.Compression;
+using Zan.TextLayout;
+namespace Zan.Office.Pdf;
+
+// 单段文本 / 单次度量复用的 TTF 字体解析器（零逐字符字符串分配，单次 LookupGid 返回 GID）。
+public class PdfTtfRunResolver {
+    private bool bold;
+    private bool italic;
+    private bool latIsCjk;
+    private bool hasLat;
+    private bool hasEa;
+    private PdfTtfFontData lat0; private bool latSb0;
+    private PdfTtfFontData lat1; private bool latSb1;
+    private PdfTtfFontData lat2; private bool latSb2;
+    private PdfTtfFontData lat3; private bool latSb3;
+    private PdfTtfFontData ea0; private bool eaSb0;
+    private PdfTtfFontData ea1; private bool eaSb1;
+    private PdfTtfFontData ea2; private bool eaSb2;
+    private PdfTtfFontData ea3; private bool eaSb3;
+    private PdfTtfFontData[] defFonts;
+
+    public PdfTtfRunResolver(string latinFamily, string eastAsiaFamily, bool bold, bool italic) {
+        this.bold = bold;
+        this.italic = italic;
+        string normLat = PdfTtfRegistry.NormalizeFamily(latinFamily);
+        string normEa = PdfTtfRegistry.NormalizeFamily(eastAsiaFamily);
+        this.hasLat = normLat != "";
+        this.hasEa = normEa != "";
+        this.latIsCjk = this.hasLat && PdfTtfRegistry.IsCjkFamily(normLat);
+        this.lat0 = null; this.latSb0 = false;
+        this.lat1 = null; this.latSb1 = false;
+        this.lat2 = null; this.latSb2 = false;
+        this.lat3 = null; this.latSb3 = false;
+        this.ea0 = null; this.eaSb0 = false;
+        this.ea1 = null; this.eaSb1 = false;
+        this.ea2 = null; this.eaSb2 = false;
+        this.ea3 = null; this.eaSb3 = false;
+        if (this.hasLat) {
+            PdfTtfRegistry.PreloadFamilyChain(normLat, bold, italic,
+                out this.lat0, out this.latSb0,
+                out this.lat1, out this.latSb1,
+                out this.lat2, out this.latSb2,
+                out this.lat3, out this.latSb3);
+        }
+        if (this.hasEa) {
+            PdfTtfRegistry.PreloadFamilyChain(normEa, bold, italic,
+                out this.ea0, out this.eaSb0,
+                out this.ea1, out this.eaSb1,
+                out this.ea2, out this.eaSb2,
+                out this.ea3, out this.eaSb3);
+        }
+        this.defFonts = PdfTtfRegistry.DefaultFonts();
+    }
+
+    private PdfTtfFontData TryLat(int cp, out int outGid, out bool synthBold) {
+        if (this.lat0 != null) {
+            int g = this.lat0.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.latSb0; return this.lat0; }
+        }
+        if (this.lat1 != null) {
+            int g = this.lat1.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.latSb1; return this.lat1; }
+        }
+        if (this.lat2 != null) {
+            int g = this.lat2.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.latSb2; return this.lat2; }
+        }
+        if (this.lat3 != null) {
+            int g = this.lat3.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.latSb3; return this.lat3; }
+        }
+        outGid = 0;
+        synthBold = false;
+        return null;
+    }
+
+    private PdfTtfFontData TryEa(int cp, out int outGid, out bool synthBold) {
+        if (this.ea0 != null) {
+            int g = this.ea0.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.eaSb0; return this.ea0; }
+        }
+        if (this.ea1 != null) {
+            int g = this.ea1.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.eaSb1; return this.ea1; }
+        }
+        if (this.ea2 != null) {
+            int g = this.ea2.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.eaSb2; return this.ea2; }
+        }
+        if (this.ea3 != null) {
+            int g = this.ea3.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.eaSb3; return this.ea3; }
+        }
+        outGid = 0;
+        synthBold = false;
+        return null;
+    }
+
+    public PdfTtfFontData Resolve(int cp, out int outGid, out bool syntheticBold, out int fallbackSlot) {
+        outGid = 0;
+        syntheticBold = false;
+        fallbackSlot = (cp >= 32 && cp <= 126) ? -1 : -2;
+        bool isCjkNarrowPunct = (cp == 0x201C || cp == 0x201D || cp == 0x2018 || cp == 0x2019
+            || cp == 0x2014 || cp == 0x2026 || cp == 0x00B7 || cp == 0x30FB);
+        bool isAsciiOrNarrow = (cp >= 32 && cp <= 126) || (!CharClass.IsWideCodePoint(cp) && !isCjkNarrowPunct);
+
+        if (isAsciiOrNarrow) {
+            if (this.hasLat && (!this.latIsCjk || !this.hasEa)) {
+                PdfTtfFontData f = this.TryLat(cp, out outGid, out syntheticBold);
+                if (f != null) { return f; }
+            }
+        } else {
+            if (this.hasEa) {
+                PdfTtfFontData f = this.TryEa(cp, out outGid, out syntheticBold);
+                if (f != null) { return f; }
+            }
+            if (this.hasLat && (this.latIsCjk || isCjkNarrowPunct)) {
+                PdfTtfFontData f = this.TryLat(cp, out outGid, out syntheticBold);
+                if (f != null) { return f; }
+            }
+        }
+        return PdfTtfRegistry.ResolveDefaultWithGid(this.defFonts, cp, this.bold, this.italic,
+            out outGid, out syntheticBold, out fallbackSlot);
+    }
+}

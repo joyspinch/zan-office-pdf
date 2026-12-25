@@ -1,0 +1,39 @@
+using System;
+using System.Collections.Generic;
+using Zan.Drawing.Imaging.Codecs;
+using System.IO;
+using System.Text;
+using Zan.IO.Compression;
+using Zan.Pdf;
+using Zan.Office.Core;
+namespace Zan.Office.Pdf;
+
+// 单页内容流累加器（内部使用，坐标为左上角原点 pt，y 向下）。
+public class PdfCanvasPage {
+    public double width;
+    public double height;
+    public StringBuilder ops;
+    public List<PdfLinkAnnot> links;
+    public int clipDepth;
+    public List<double> savedHeights;
+
+    public PdfCanvasPage(double w, double h) {
+        this.width = w > 1.0 ? w : 595.28;
+        this.height = h > 1.0 ? h : 841.89;
+        this.ops = new StringBuilder(4096);
+        this.links = new List<PdfLinkAnnot>();
+        this.clipDepth = 0;
+        this.savedHeights = new List<double>();
+    }
+
+    public double FlipY(double y) {
+        return this.height - y;
+    }
+
+    public void AddLinkAnnot(double x, double y, double w, double h, string uri) {
+        if (uri == null || uri == "" || w <= 0.0 || h <= 0.0) { return; }
+        if ((x - x) != 0.0 || (y - y) != 0.0 || (w - w) != 0.0 || (h - h) != 0.0) { return; }
+        if (!PdfTextEncoding.IsSafePdfUri(uri)) { return; }
+        this.links.Add(new PdfLinkAnnot(x, y, w, h, uri));
+    }
+}

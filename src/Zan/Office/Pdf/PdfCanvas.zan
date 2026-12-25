@@ -42,52 +42,6 @@ class PdfImageObj {
     }
 }
 
-// 页面超链接注释（左上角原点 pt，y 向下；ToBytes 时转换为 PDF 底部原点）。
-public class PdfLinkAnnot {
-    public double x;
-    public double y;
-    public double w;
-    public double h;
-    public string uri;
-
-    public PdfLinkAnnot(double x, double y, double w, double h, string uri) {
-        this.x = x;
-        this.y = y;
-        this.w = w;
-        this.h = h;
-        this.uri = uri == null ? "" : uri;
-    }
-}
-
-// 单页内容流累加器（内部使用，坐标为左上角原点 pt，y 向下）。
-public class PdfCanvasPage {
-    public double width;
-    public double height;
-    public StringBuilder ops;
-    public List<PdfLinkAnnot> links;
-    public int clipDepth;
-    public List<double> savedHeights;
-
-    public PdfCanvasPage(double w, double h) {
-        this.width = w > 1.0 ? w : 595.28;
-        this.height = h > 1.0 ? h : 841.89;
-        this.ops = new StringBuilder(4096);
-        this.links = new List<PdfLinkAnnot>();
-        this.clipDepth = 0;
-        this.savedHeights = new List<double>();
-    }
-
-    public double FlipY(double y) {
-        return this.height - y;
-    }
-
-    public void AddLinkAnnot(double x, double y, double w, double h, string uri) {
-        if (uri == null || uri == "" || w <= 0.0 || h <= 0.0) { return; }
-        if ((x - x) != 0.0 || (y - y) != 0.0 || (w - w) != 0.0 || (h - h) != 0.0) { return; }
-        if (!PdfTextEncoding.IsSafePdfUri(uri)) { return; }
-        this.links.Add(new PdfLinkAnnot(x, y, w, h, uri));
-    }
-}
 
 // 透明图形状态对象（/ExtGState /ca /CA）。
 class PdfGStateObj {
