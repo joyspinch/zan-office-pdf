@@ -219,7 +219,10 @@ public static class PptxPdfExporter {
         double pageH = slideH + notesBandH;
 
         PdfCanvas canvas = new PdfCanvas();
-        canvas.title = "Zan Office Presentation";
+        canvas.title = (pres.docTitle != null && pres.docTitle != "") ? pres.docTitle : "Zan Office Presentation";
+        canvas.author = pres.docAuthor != null ? pres.docAuthor : "";
+        canvas.subject = pres.docSubject != null ? pres.docSubject : "";
+        canvas.keywords = pres.docKeywords != null ? pres.docKeywords : "";
         canvas.colorMode = PptxPdfExporter.NormalizeColorMode(colorMode);
 
         if (pres.slides == null || pres.slides.Count == 0) {
@@ -331,7 +334,10 @@ public static class PptxPdfExporter {
 
         int totalHandoutPages = indices.Count > 0 ? ((indices.Count + perPage - 1) / perPage) : 1;
         PdfCanvas canvas = new PdfCanvas();
-        canvas.title = "Zan Office Presentation Handout";
+        canvas.title = (pres.docTitle != null && pres.docTitle != "") ? pres.docTitle : "Zan Office Presentation Handout";
+        canvas.author = pres.docAuthor != null ? pres.docAuthor : "";
+        canvas.subject = pres.docSubject != null ? pres.docSubject : "";
+        canvas.keywords = pres.docKeywords != null ? pres.docKeywords : "";
         canvas.colorMode = effColor;
 
         for (int hp = 0; hp < totalHandoutPages; hp = hp + 1) {

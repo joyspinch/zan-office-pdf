@@ -84,11 +84,16 @@ class PdfCanvasWriter {
     }
 
     public byte[] Encode(string title, string creator, List<PdfTtfUsage> fonts, List<PdfOutlineItem> outlines) {
+        return this.EncodeWithMeta(title, creator, "", "", "", fonts, outlines);
+    }
+
+    public byte[] EncodeWithMeta(string title, string creator, string author, string subject, string keywords,
+        List<PdfTtfUsage> fonts, List<PdfOutlineItem> outlines) {
         this.PrepareFonts(fonts);
         this.AssignObjects(outlines);
         this.ms = new MemoryStream(this.EstimateCapacity());
         try {
-            this.WriteHeader(title, creator);
+            this.WriteHeader(title, creator, author, subject, keywords);
             this.WriteStandardFonts();
             for (int i = 0; i < this.ttfRecords.Count; i++) {
                 this.WriteFont(this.ttfRecords[i]);
@@ -274,7 +279,7 @@ class PdfCanvasWriter {
         this.ms.Write(" 0 obj\n");
     }
 
-    private void WriteHeader(string title, string creator) {
+    private void WriteHeader(string title, string creator, string author, string subject, string keywords) {
         this.ms.Write("%PDF-1.4\n");
         this.ms.WriteByte(37); this.ms.WriteByte(226); this.ms.WriteByte(227); this.ms.WriteByte(207); this.ms.WriteByte(211);
         this.ms.Write("\n");
@@ -314,6 +319,21 @@ class PdfCanvasWriter {
         if (title != null && title != "") {
             this.ms.Write(" /Title <FEFF");
             this.ms.Write(PdfTextEncoding.EncodeUtf16BeHex(title));
+            this.ms.Write(">");
+        }
+        if (author != null && author != "") {
+            this.ms.Write(" /Author <FEFF");
+            this.ms.Write(PdfTextEncoding.EncodeUtf16BeHex(author));
+            this.ms.Write(">");
+        }
+        if (subject != null && subject != "") {
+            this.ms.Write(" /Subject <FEFF");
+            this.ms.Write(PdfTextEncoding.EncodeUtf16BeHex(subject));
+            this.ms.Write(">");
+        }
+        if (keywords != null && keywords != "") {
+            this.ms.Write(" /Keywords <FEFF");
+            this.ms.Write(PdfTextEncoding.EncodeUtf16BeHex(keywords));
             this.ms.Write(">");
         }
         this.ms.Write(" >>\nendobj\n");

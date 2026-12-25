@@ -83,6 +83,9 @@ internal class PdfOutlineItem {
 public class PdfCanvas {
     public string title;
     public string creator;
+    public string author;
+    public string subject;
+    public string keywords;
     public int colorMode; // 0=彩色, 1=灰度(Grayscale), 2=纯黑白(Pure B&W)
     public List<PdfCanvasPage> pages;
     public PdfCanvasPage current;
@@ -116,6 +119,9 @@ public class PdfCanvas {
     public PdfCanvas() {
         this.title = "";
         this.creator = "Zan Office";
+        this.author = "";
+        this.subject = "";
+        this.keywords = "";
         this.colorMode = 0;
         this.pages = new List<PdfCanvasPage>();
         this.current = null;
@@ -1547,7 +1553,7 @@ public class PdfCanvas {
         if (fromPage1 <= 0 && toPage1 <= 0) {
             exportedPages = total;
             PdfCanvasWriter writerAll = new PdfCanvasWriter(this.pages, this.images, this.gStates);
-            return writerAll.Encode(this.title, this.creator, this.dynamicTtfUsages, this.outlines);
+            return writerAll.EncodeWithMeta(this.title, this.creator, this.author, this.subject, this.keywords, this.dynamicTtfUsages, this.outlines);
         }
         int lo1 = fromPage1 > 0 ? fromPage1 : 1;
         int hi1 = toPage1 > 0 ? toPage1 : total;
@@ -1575,7 +1581,7 @@ public class PdfCanvas {
         }
         exportedPages = kept.Count;
         PdfCanvasWriter writer = new PdfCanvasWriter(kept, this.images, this.gStates);
-        return writer.Encode(this.title, this.creator, this.dynamicTtfUsages, keptOutlines);
+        return writer.EncodeWithMeta(this.title, this.creator, this.author, this.subject, this.keywords, this.dynamicTtfUsages, keptOutlines);
     }
 
     private static int HexDigitVal(int b) {

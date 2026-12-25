@@ -157,7 +157,10 @@ public static partial class DocxPdfExporter {
         }
 
         PdfCanvas canvas = new PdfCanvas();
-        canvas.title = "Zan Office Document";
+        canvas.title = (doc.docTitle != null && doc.docTitle != "") ? doc.docTitle : "Zan Office Document";
+        canvas.author = doc.docAuthor != null ? doc.docAuthor : "";
+        canvas.subject = doc.docSubject != null ? doc.docSubject : "";
+        canvas.keywords = doc.docKeywords != null ? doc.docKeywords : "";
         canvas.colorMode = PptxPdfExporter.NormalizeColorMode(colorMode);
         canvas.AddPage(pageW, pageH);
         DocPdfFlowState flow = new DocPdfFlowState(pageW, pageH, mLeft, mTop, contentW, contentBottom,

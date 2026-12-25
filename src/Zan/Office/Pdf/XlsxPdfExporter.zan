@@ -206,7 +206,10 @@ public static class XlsxPdfExporter {
             fe.RecalculateAll();
         }
         PdfCanvas canvas = new PdfCanvas();
-        canvas.title = "Zan Office Spreadsheet";
+        canvas.title = (wb.docTitle != null && wb.docTitle != "") ? wb.docTitle : "Zan Office Spreadsheet";
+        canvas.author = wb.docAuthor != null ? wb.docAuthor : "";
+        canvas.subject = wb.docSubject != null ? wb.docSubject : "";
+        canvas.keywords = wb.docKeywords != null ? wb.docKeywords : "";
         canvas.colorMode = PptxPdfExporter.NormalizeColorMode(colorMode);
         double defFont = wb.defaultFontSize > 0.0 ? wb.defaultFontSize : 11.0;
         FormatCodeCache fmtCache = new FormatCodeCache();
