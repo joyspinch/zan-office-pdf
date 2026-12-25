@@ -204,7 +204,7 @@ public static class XlsxPdfExporter {
             double mB;
             XlsxPdfExporter.ResolveSheetPage(sh, out pageW, out pageH, out mL, out mR, out mT, out mB);
             double contentW = pageW - mL - mR;
-            bool hasFooter = sh.printFooter != null && sh.printFooter != "";
+            bool hasFooter = sh.HasAnyPrintFooter();
             double contentH = pageH - mT - mB - XlsxPdfExporter.HeaderGap - (hasFooter ? XlsxPdfExporter.FooterGap : 0.0);
             if (contentH < 24.0) { contentH = 24.0; }
             XlsxPdfExporter.RenderSheet(canvas, wb, sh, spec, maxR, maxC,
@@ -565,24 +565,28 @@ public static class XlsxPdfExporter {
         double gridX = marginL;
         double gridY = marginT + XlsxPdfExporter.HeaderGap;
 
-        // 顶部工作表标题 + 分页指示（若配置了自定义打印页眉则按 ECMA-376 展开渲染）。
-        if (sh.printHeader != null && sh.printHeader != "") {
-            string hL = "";
-            string hC = "";
-            string hR = "";
-            SheetHeaderFooter.ParseAndExpand(sh.printHeader, seq, totalPages, sh.name, "", "", "",
-                out hL, out hC, out hR);
-            PdfColor hdrCol = PdfColor.FromRgb(40, 40, 40);
-            if (hL.Length > 0) {
-                canvas.DrawTextRun(gridX, marginT + 8.0, hL, 9.0, hdrCol, false, false, false, false);
-            }
-            if (hC.Length > 0) {
-                double cw = PdfFontMetrics.MeasureString(hC, 9.0, false);
-                canvas.DrawTextRun(gridX + (contentW - cw) * 0.5, marginT + 8.0, hC, 9.0, hdrCol, false, false, false, false);
-            }
-            if (hR.Length > 0) {
-                double rw = PdfFontMetrics.MeasureString(hR, 9.0, false);
-                canvas.DrawTextRun(pageW - marginR - rw, marginT + 8.0, hR, 9.0, hdrCol, false, false, false, false);
+        // 顶部工作表标题 + 分页指示（若配置了自定义打印页眉或首页不同则按 ECMA-376 展开渲染）。
+        bool useCustomHdr = sh.HasAnyPrintHeader() || (sh.headerFooterDifferentFirst && isFirstTile);
+        if (useCustomHdr) {
+            string effHdr = sh.EffectivePrintHeader(isFirstTile, seq);
+            if (effHdr.Length > 0) {
+                string hL = "";
+                string hC = "";
+                string hR = "";
+                SheetHeaderFooter.ParseAndExpand(effHdr, seq, totalPages, sh.name, "", "", "",
+                    out hL, out hC, out hR);
+                PdfColor hdrCol = PdfColor.FromRgb(40, 40, 40);
+                if (hL.Length > 0) {
+                    canvas.DrawTextRun(gridX, marginT + 8.0, hL, 9.0, hdrCol, false, false, false, false);
+                }
+                if (hC.Length > 0) {
+                    double cw = PdfFontMetrics.MeasureString(hC, 9.0, false);
+                    canvas.DrawTextRun(gridX + (contentW - cw) * 0.5, marginT + 8.0, hC, 9.0, hdrCol, false, false, false, false);
+                }
+                if (hR.Length > 0) {
+                    double rw = PdfFontMetrics.MeasureString(hR, 9.0, false);
+                    canvas.DrawTextRun(pageW - marginR - rw, marginT + 8.0, hR, 9.0, hdrCol, false, false, false, false);
+                }
             }
         } else {
             canvas.DrawTextRun(gridX, marginT + 8.0,
@@ -988,11 +992,12 @@ public static class XlsxPdfExporter {
             }
         }
 
-        if (sh.printFooter != null && sh.printFooter != "") {
+        string effFtr = sh.EffectivePrintFooter(isFirstTile, seq);
+        if (effFtr.Length > 0) {
             string fL = "";
             string fC = "";
             string fR = "";
-            SheetHeaderFooter.ParseAndExpand(sh.printFooter, seq, totalPages, sh.name, "", "", "",
+            SheetHeaderFooter.ParseAndExpand(effFtr, seq, totalPages, sh.name, "", "", "",
                 out fL, out fC, out fR);
             double ftrY = gridY + contentH + 10.0;
             PdfColor ftrCol = PdfColor.Gray(0.42);
