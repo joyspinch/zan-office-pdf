@@ -317,7 +317,7 @@ public static partial class DocxPdfExporter {
             double pCW = flow.ContentWAt(pi);
             canvas.current = canvas.pages[pi];
             if (hdrRaw != null && hdrRaw.Length > 0) {
-                string ht = DocxPdfExporter.EvalFieldTokensWithPage(hdrRaw, pi + 1, total, dateStr, timeStr, doc.page);
+                string ht = DocxPdfExporter.EvalFieldTokensWithDoc(hdrRaw, pi + 1, total, dateStr, timeStr, doc);
                 double hy = pMT > 22.0 ? (pMT - 16.0) : 14.0;
                 if (doc.page != null && doc.page.headerDist > 0) {
                     double hd = Units.PointsFromTwips(doc.page.headerDist) + 9.0;
@@ -329,7 +329,7 @@ public static partial class DocxPdfExporter {
                 canvas.DrawLine(pML, hy + 5.0, pML + pCW, hy + 5.0, ruleCol, 0.5, false);
             }
             if (ftrRaw != null && ftrRaw.Length > 0) {
-                string ft = DocxPdfExporter.EvalFieldTokensWithPage(ftrRaw, pi + 1, total, dateStr, timeStr, doc.page);
+                string ft = DocxPdfExporter.EvalFieldTokensWithDoc(ftrRaw, pi + 1, total, dateStr, timeStr, doc);
                 double fy = pH - (pMB > 22.0 ? (pMB - 16.0) : 14.0);
                 if (doc.page != null && doc.page.footerDist > 0) {
                     double fd = Units.PointsFromTwips(doc.page.footerDist);
@@ -1770,7 +1770,7 @@ public static partial class DocxPdfExporter {
             }
 
             if (eff != null && eff.vanish == DocTriState.On) { continue; }
-            string txt = r.text == null ? "" : DocxPdfExporter.EvalDateTimeTokens(r.text, dateStr, timeStr);
+            string txt = r.text == null ? "" : DocxPdfExporter.EvalDocMetaTokens(r.text, dateStr, timeStr, doc);
             if (txt == "") { continue; }
             if (eff != null && (eff.caps == DocTriState.On || eff.smallCaps == DocTriState.On)) { txt = DocxPdfExporter.ApplyAsciiCaps(txt); }
             string ff = Encoding.Utf8FromCodePoint(12);

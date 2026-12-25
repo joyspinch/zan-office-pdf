@@ -25,6 +25,10 @@ public static partial class DocxPdfExporter {
     }
 
     public static byte[] ExportToBytesRange(DocDocument doc, int fromPage1, int toPage1, out PdfExportResult result) {
+        return DocxPdfExporter.ExportToBytesRangeColor(doc, 0, fromPage1, toPage1, out result);
+    }
+
+    public static byte[] ExportToBytesRangeColor(DocDocument doc, int colorMode, int fromPage1, int toPage1, out PdfExportResult result) {
         if (doc == null) {
             result = PdfExportResult.Fail("文档为空");
             return new byte[0];
@@ -154,6 +158,7 @@ public static partial class DocxPdfExporter {
 
         PdfCanvas canvas = new PdfCanvas();
         canvas.title = "Zan Office Document";
+        canvas.colorMode = PptxPdfExporter.NormalizeColorMode(colorMode);
         canvas.AddPage(pageW, pageH);
         DocPdfFlowState flow = new DocPdfFlowState(pageW, pageH, mLeft, mTop, contentW, contentBottom,
             colCount, colW, colGap, colSep);
@@ -195,10 +200,20 @@ public static partial class DocxPdfExporter {
     }
 
     static string EvalDateTimeTokens(string s, string dateStr, string timeStr) {
+        return DocxPdfExporter.EvalDocMetaTokens(s, dateStr, timeStr, null);
+    }
+
+    static string EvalDocMetaTokens(string s, string dateStr, string timeStr, DocDocument doc) {
         if (s == null || s.IndexOf("{") < 0) { return s; }
         string r = s;
         if (r.IndexOf("{DATE}") >= 0) { r = r.Replace("{DATE}", dateStr); }
         if (r.IndexOf("{TIME}") >= 0) { r = r.Replace("{TIME}", timeStr); }
+        if (doc != null) {
+            if (r.IndexOf("{TITLE}") >= 0) { r = r.Replace("{TITLE}", doc.docTitle != null ? doc.docTitle : ""); }
+            if (r.IndexOf("{AUTHOR}") >= 0) { r = r.Replace("{AUTHOR}", doc.docAuthor != null ? doc.docAuthor : ""); }
+            if (r.IndexOf("{SUBJECT}") >= 0) { r = r.Replace("{SUBJECT}", doc.docSubject != null ? doc.docSubject : ""); }
+            if (r.IndexOf("{FILENAME}") >= 0) { r = r.Replace("{FILENAME}", doc.DisplayFileName()); }
+        }
         return r;
     }
 
@@ -219,6 +234,12 @@ public static partial class DocxPdfExporter {
         if (r.IndexOf("{DATE}") >= 0) { r = r.Replace("{DATE}", dateStr); }
         if (r.IndexOf("{TIME}") >= 0) { r = r.Replace("{TIME}", timeStr); }
         return r;
+    }
+
+    public static string EvalFieldTokensWithDoc(string s, int pageNum, int totalPages, string dateStr, string timeStr, DocDocument doc) {
+        DocPageSetup pg = doc != null ? doc.page : null;
+        string r = DocxPdfExporter.EvalFieldTokensWithPage(s, pageNum, totalPages, dateStr, timeStr, pg);
+        return DocxPdfExporter.EvalDocMetaTokens(r, dateStr, timeStr, doc);
     }
 
     static string EffectiveParaStyleKey(DocDocument doc, DocParagraph p) {

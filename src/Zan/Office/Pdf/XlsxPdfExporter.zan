@@ -149,18 +149,26 @@ public static class XlsxPdfExporter {
     }
 
     public static byte[] ExportToBytesWithWatermarkRange(Workbook wb, string watermarkText, int fromPage1, int toPage1, out PdfExportResult result) {
-        return XlsxPdfExporter.ExportToBytesForSheetRange(wb, 0 - 1, true, watermarkText, fromPage1, toPage1, out result);
+        return XlsxPdfExporter.ExportToBytesForSheetRangeColor(wb, 0 - 1, true, watermarkText, 0, fromPage1, toPage1, out result);
+    }
+
+    public static byte[] ExportToBytesWithWatermarkRangeColor(Workbook wb, string watermarkText, int colorMode, int fromPage1, int toPage1, out PdfExportResult result) {
+        return XlsxPdfExporter.ExportToBytesForSheetRangeColor(wb, 0 - 1, true, watermarkText, colorMode, fromPage1, toPage1, out result);
     }
 
     public static byte[] ExportToBytesForSheet(Workbook wb, int sheetIndex, bool recalcFormulas, out PdfExportResult result) {
-        return XlsxPdfExporter.ExportToBytesForSheetRange(wb, sheetIndex, recalcFormulas, "", 0, 0, out result);
+        return XlsxPdfExporter.ExportToBytesForSheetRangeColor(wb, sheetIndex, recalcFormulas, "", 0, 0, 0, out result);
     }
 
     public static byte[] ExportToBytesForSheet(Workbook wb, int sheetIndex, bool recalcFormulas, string watermarkText, out PdfExportResult result) {
-        return XlsxPdfExporter.ExportToBytesForSheetRange(wb, sheetIndex, recalcFormulas, watermarkText, 0, 0, out result);
+        return XlsxPdfExporter.ExportToBytesForSheetRangeColor(wb, sheetIndex, recalcFormulas, watermarkText, 0, 0, 0, out result);
     }
 
     public static byte[] ExportToBytesForSheetRange(Workbook wb, int sheetIndex, bool recalcFormulas, string watermarkText, int fromPage1, int toPage1, out PdfExportResult result) {
+        return XlsxPdfExporter.ExportToBytesForSheetRangeColor(wb, sheetIndex, recalcFormulas, watermarkText, 0, fromPage1, toPage1, out result);
+    }
+
+    public static byte[] ExportToBytesForSheetRangeColor(Workbook wb, int sheetIndex, bool recalcFormulas, string watermarkText, int colorMode, int fromPage1, int toPage1, out PdfExportResult result) {
         if (wb == null) {
             result = PdfExportResult.Fail("工作簿为空");
             return new byte[0];
@@ -199,6 +207,7 @@ public static class XlsxPdfExporter {
         }
         PdfCanvas canvas = new PdfCanvas();
         canvas.title = "Zan Office Spreadsheet";
+        canvas.colorMode = PptxPdfExporter.NormalizeColorMode(colorMode);
         double defFont = wb.defaultFontSize > 0.0 ? wb.defaultFontSize : 11.0;
         FormatCodeCache fmtCache = new FormatCodeCache();
 
