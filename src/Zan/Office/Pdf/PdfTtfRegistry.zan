@@ -123,7 +123,8 @@ public class PdfTtfFontData {
                     }
                 }
                 this.subsetTablesCached = true;
-            } catch (Exception) {
+            } catch (Exception catchEx) {
+                Console.ErrorWriteLine("[PdfTtfRegistry] " + catchEx.Message);
             } finally {
                 if (fs != null) { fs.Close(); }
             }
@@ -1703,7 +1704,7 @@ public static class PdfTtfRegistry {
                     string cand = root + "/" + dirs[i] + "/AssetData/" + fileName;
                     if (File.Exists(cand)) { return cand; }
                 }
-            } catch (Exception _ex) { }
+            } catch (Exception catchEx) { Console.ErrorWriteLine("[PdfTtfRegistry] " + catchEx.Message); }
         }
         return "";
     }
