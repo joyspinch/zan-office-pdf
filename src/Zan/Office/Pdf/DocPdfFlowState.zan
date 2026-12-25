@@ -375,6 +375,13 @@ class DocPdfFlowState {
     public bool mirrorMargins;
     public double oddMLeft;
     public double evenMLeft;
+    public bool hasPerPageBands;
+    public double defaultMTop;
+    public double defaultMBottom;
+    public double firstMTop;
+    public double firstMBottom;
+    public double evenMTop;
+    public double evenMBottom;
     public string lineNumRestart;
     public int lineNumCountBy;
     public int lineNumStart;
@@ -436,6 +443,13 @@ class DocPdfFlowState {
         this.oddMLeft = ml;
         this.evenMLeft = pw - ml - cw;
         if (this.evenMLeft < 0.0) { this.evenMLeft = 0.0; }
+        this.hasPerPageBands = false;
+        this.defaultMTop = mt;
+        this.defaultMBottom = this.mBottom;
+        this.firstMTop = mt;
+        this.firstMBottom = this.mBottom;
+        this.evenMTop = mt;
+        this.evenMBottom = this.mBottom;
         this.pageMaxCol.Add(0);
         this.pageMaxY.Add(mt);
         this.pageWList.Add(pw);
@@ -495,6 +509,47 @@ class DocPdfFlowState {
             return this.evenMLeft;
         }
         return this.oddMLeft;
+    }
+
+    public void SetPerPageMargins(double firstTop, double firstBottom, double evenTop, double evenBottom) {
+        this.defaultMTop = this.mTop;
+        this.defaultMBottom = this.mBottom;
+        this.firstMTop = firstTop > 0.0 ? firstTop : this.mTop;
+        this.firstMBottom = firstBottom > 0.0 ? firstBottom : this.mBottom;
+        this.evenMTop = evenTop > 0.0 ? evenTop : this.mTop;
+        this.evenMBottom = evenBottom > 0.0 ? evenBottom : this.mBottom;
+        this.hasPerPageBands = true;
+        this.mTop = this.firstMTop;
+        this.mBottom = this.firstMBottom;
+        this.contentBottom = this.pageH - this.mBottom;
+        double start0 = this.mTop + this.PageTopShiftAt(0);
+        this.curY = start0;
+        this.curColTopY = start0;
+        if (this.pageMTopList.Count > 0) {
+            this.pageMTopList[0] = this.mTop;
+            this.pageMBottomList[0] = this.mBottom;
+            this.pageContentBottomList[0] = this.contentBottom;
+            this.pageColTopYList[0] = start0;
+            this.pageMaxY[0] = start0;
+        }
+        if (this.bandTopY.Count > 0) {
+            this.bandTopY[0] = start0;
+            this.bandBottomY[0] = start0;
+        }
+    }
+
+    public double EffectiveMTopForPage(int pIdx) {
+        if (!this.hasPerPageBands) { return this.mTop; }
+        if (pIdx == 0) { return this.firstMTop; }
+        if (pIdx > 0 && (pIdx % 2 == 1)) { return this.evenMTop; }
+        return this.defaultMTop;
+    }
+
+    public double EffectiveMBottomForPage(int pIdx) {
+        if (!this.hasPerPageBands) { return this.mBottom; }
+        if (pIdx == 0) { return this.firstMBottom; }
+        if (pIdx > 0 && (pIdx % 2 == 1)) { return this.evenMBottom; }
+        return this.defaultMBottom;
     }
 
     public void SetLineNumbering(DocPageSetup ps) {
@@ -655,6 +710,11 @@ class DocPdfFlowState {
         this.FillCurrentPageBackground(canvas);
         int pIdx = canvas.PageCount() - 1;
         this.mLeft = this.EffectiveMLeftForPage(pIdx);
+        if (this.hasPerPageBands) {
+            this.mTop = this.EffectiveMTopForPage(pIdx);
+            this.mBottom = this.EffectiveMBottomForPage(pIdx);
+            this.contentBottom = this.pageH - this.mBottom;
+        }
         if (fnTracker != null) { fnTracker.EnsurePageSlot(pIdx); }
         this.EnsurePage(pIdx);
         this.curCol = 0;
@@ -671,6 +731,11 @@ class DocPdfFlowState {
         this.FillCurrentPageBackground(canvas);
         int pIdx = canvas.PageCount() - 1;
         this.mLeft = this.EffectiveMLeftForPage(pIdx);
+        if (this.hasPerPageBands) {
+            this.mTop = this.EffectiveMTopForPage(pIdx);
+            this.mBottom = this.EffectiveMBottomForPage(pIdx);
+            this.contentBottom = this.pageH - this.mBottom;
+        }
         if (fnTracker != null) { fnTracker.EnsurePageSlot(pIdx); }
         this.EnsurePage(pIdx);
         this.curCol = 0;
@@ -719,9 +784,16 @@ class DocPdfFlowState {
         this.oddMLeft = ml;
         this.evenMLeft = mr;
         this.mirrorMargins = ps != null && ps.mirrorMargins;
+        this.hasPerPageBands = false;
         this.mLeft = ml;
         this.mTop = mt;
         this.mBottom = mb;
+        this.defaultMTop = mt;
+        this.defaultMBottom = mb;
+        this.firstMTop = mt;
+        this.firstMBottom = mb;
+        this.evenMTop = mt;
+        this.evenMBottom = mb;
         this.contentW = cw;
         this.contentBottom = cb;
         this.colCount = cc;

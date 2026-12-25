@@ -128,6 +128,7 @@ public static partial class DocxPdfExporter {
                 colCount, colW, colGap, colSep);
             flow1.SetMirrorMargins(ps != null && ps.mirrorMargins);
             flow1.SetLineNumbering(ps);
+            DocxPdfExporter.ApplyHeaderFooterPerPageMargins(flow1, doc, mTop, mBottom, pageH, contentW, dateStr, timeStr);
             Dictionary<int, int[]> lc1 = new Dictionary<int, int[]>();
             DocPdfFootnoteTracker fn1 = new DocPdfFootnoteTracker(doc, contentW);
             DocxPdfExporter.RenderDocumentBody(pass1, doc, fn1, lc1, flow1, paraPages, tocPageOverrides, 1, dateStr, timeStr);
@@ -167,6 +168,7 @@ public static partial class DocxPdfExporter {
             colCount, colW, colGap, colSep);
         flow.SetMirrorMargins(ps != null && ps.mirrorMargins);
         flow.SetLineNumbering(ps);
+        DocxPdfExporter.ApplyHeaderFooterPerPageMargins(flow, doc, mTop, mBottom, pageH, contentW, dateStr, timeStr);
         if (vShifts.Count > 0) { flow.SetPageTopShifts(vShifts); }
         flow.SetPageBackground(doc.pageBgColor);
         flow.FillCurrentPageBackground(canvas);

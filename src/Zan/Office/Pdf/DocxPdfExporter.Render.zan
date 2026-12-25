@@ -299,6 +299,168 @@ public static partial class DocxPdfExporter {
         }
     }
 
+    static int HeaderFooterSlotForPage(DocDocument doc, bool top, int pageNum) {
+        int baseSlot = top ? 0 : 3;
+        if (doc != null && doc.page != null) {
+            if (pageNum == 1 && doc.page.differentFirstPage) { return baseSlot + 1; }
+            if (pageNum % 2 == 0 && doc.page.evenAndOddHeaders) { return baseSlot + 2; }
+        }
+        return baseSlot;
+    }
+
+    static double MeasureHeaderFooterSlotExtent(DocDocument doc, bool top, int pageNum, double contentW, string dateStr, string timeStr) {
+        if (doc == null || doc.page == null || doc.headerFooterModified || doc.headerFooterBlocks == null) { return 0.0; }
+        int slot = DocxPdfExporter.HeaderFooterSlotForPage(doc, top, pageNum);
+        if (slot < 0 || slot >= doc.headerFooterBlocks.Length) { return 0.0; }
+        List<DocParagraph> paras = doc.headerFooterBlocks[slot];
+        if (paras == null || paras.Count == 0) { return 0.0; }
+        int distTwips = top ? doc.page.headerDist : doc.page.footerDist;
+        double distPt = distTwips >= 0 ? Units.PointsFromTwips(distTwips) : 36.0;
+        double totalH = 0.0;
+        for (int i = 0; i < paras.Count; i = i + 1) {
+            DocParagraph p = paras[i];
+            if (p == null) { continue; }
+            DocParaFormat pf = DocStyles.EffectivePara(doc.styles, p.paraFormat != null ? p.paraFormat.styleId : "", p.paraFormat);
+            List<DocPdfParaSegment> segs = DocxPdfExporter.BuildSegments(doc, p, pf, dateStr, timeStr);
+            double domPt = segs.Count > 0 ? DocxPdfExporter.DominantFontPt(doc, pf.styleId, segs[0].spans) : 9.0;
+            if (domPt <= 0.0) { domPt = 9.0; }
+            PdfFontMetrics fm = new PdfFontMetrics(domPt, false);
+            ParagraphStyle st = new ParagraphStyle();
+            st.lineSpacing = 1.15;
+            double adv = TextLayoutEngine.LineAdvance(fm, st);
+            int lineCnt = 1;
+            if (segs.Count > 0 && segs[0].text != null && segs[0].text.Length > 0 && contentW > 24.0) {
+                List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(segs[0].text, fm, st, contentW);
+                if (lines.Count > 1) { lineCnt = lines.Count; }
+            }
+            double bef = pf.before > 0 ? Units.PointsFromTwips(pf.before) : 0.0;
+            double aft = pf.after > 0 ? Units.PointsFromTwips(pf.after) : 0.0;
+            totalH = totalH + bef + lineCnt * adv + aft;
+        }
+        return totalH > 0.0 ? (distPt + totalH) : 0.0;
+    }
+
+    static void ApplyHeaderFooterPerPageMargins(DocPdfFlowState flow, DocDocument doc,
+        double mTop, double mBottom, double pageH, double contentW, string dateStr, string timeStr) {
+        if (flow == null || doc == null || doc.page == null || doc.headerFooterModified || doc.headerFooterBlocks == null) { return; }
+        double t1 = Math.Max(mTop, DocxPdfExporter.MeasureHeaderFooterSlotExtent(doc, true, 1, contentW, dateStr, timeStr));
+        double b1 = Math.Max(mBottom, DocxPdfExporter.MeasureHeaderFooterSlotExtent(doc, false, 1, contentW, dateStr, timeStr));
+        if (t1 + b1 + 72.0 > pageH) { t1 = mTop; b1 = mBottom; }
+
+        double t2 = t1;
+        double b2 = b1;
+        double t3 = t1;
+        double b3 = b1;
+        if (doc.page.differentFirstPage || doc.page.evenAndOddHeaders) {
+            t2 = Math.Max(mTop, DocxPdfExporter.MeasureHeaderFooterSlotExtent(doc, true, 2, contentW, dateStr, timeStr));
+            b2 = Math.Max(mBottom, DocxPdfExporter.MeasureHeaderFooterSlotExtent(doc, false, 2, contentW, dateStr, timeStr));
+            if (t2 + b2 + 72.0 > pageH) { t2 = mTop; b2 = mBottom; }
+
+            t3 = Math.Max(mTop, DocxPdfExporter.MeasureHeaderFooterSlotExtent(doc, true, 3, contentW, dateStr, timeStr));
+            b3 = Math.Max(mBottom, DocxPdfExporter.MeasureHeaderFooterSlotExtent(doc, false, 3, contentW, dateStr, timeStr));
+            if (t3 + b3 + 72.0 > pageH) { t3 = mTop; b3 = mBottom; }
+        }
+        if (t1 > mTop + 0.1 || b1 > mBottom + 0.1 || t2 > mTop + 0.1 || b2 > mBottom + 0.1 || t3 > mTop + 0.1 || b3 > mBottom + 0.1) {
+            flow.mTop = t3;
+            flow.mBottom = b3;
+            flow.contentBottom = pageH - b3;
+            flow.SetPerPageMargins(t1, b1, t2, b2);
+        }
+    }
+
+    static bool RenderHeaderFooterSlotBlocks(PdfCanvas canvas, DocDocument doc, int slot, bool top,
+        double pML, double pH, double pCW, double distPt, int pageNum, int total, string dateStr, string timeStr) {
+        if (doc == null || doc.headerFooterModified || doc.headerFooterBlocks == null) { return false; }
+        if (slot < 0 || slot >= doc.headerFooterBlocks.Length) { return false; }
+        List<DocParagraph> paras = doc.headerFooterBlocks[slot];
+        if (paras == null || paras.Count == 0) { return false; }
+        // 仅在多段落或携带段落边框/显式富文本样式时走块级渲染，单段简单文本仍保持经典路径兼容。
+        bool useBlocks = paras.Count > 1;
+        if (!useBlocks) {
+            DocParagraph p0 = paras[0];
+            if (p0 != null && p0.paraFormat != null && p0.paraFormat.borders != null && p0.paraFormat.borders.AnySet()) {
+                useBlocks = true;
+            } else if (p0 != null && p0.runs != null && p0.runs.Count > 1) {
+                useBlocks = true;
+            }
+        }
+        if (!useBlocks) { return false; }
+
+        double totalH = 0.0;
+        List<double> paraHeights = new List<double>();
+        List<double> paraAdvs = new List<double>();
+        List<double> paraAscs = new List<double>();
+        List<double> paraBef = new List<double>();
+        List<double> paraPts = new List<double>();
+        List<DocParaFormat> paraFmts = new List<DocParaFormat>();
+        List<DocPdfParaSegment> paraSegs = new List<DocPdfParaSegment>();
+        List<List<LayoutLine>> paraLines = new List<List<LayoutLine>>();
+
+        for (int i = 0; i < paras.Count; i = i + 1) {
+            DocParagraph p = paras[i];
+            if (p == null) { continue; }
+            DocParaFormat pf = DocStyles.EffectivePara(doc.styles, p.paraFormat != null ? p.paraFormat.styleId : "", p.paraFormat);
+            List<DocPdfParaSegment> segs = DocxPdfExporter.BuildSegments(doc, p, pf, dateStr, timeStr);
+            DocPdfParaSegment seg = segs.Count > 0 ? segs[0] : new DocPdfParaSegment(false);
+            double domPt = segs.Count > 0 ? DocxPdfExporter.DominantFontPt(doc, pf.styleId, seg.spans) : 9.0;
+            if (domPt <= 0.0) { domPt = 9.0; }
+            PdfFontMetrics fm = new PdfFontMetrics(domPt, false);
+            ParagraphStyle st = new ParagraphStyle();
+            st.lineSpacing = 1.15;
+            if (pf.jc == "center") { st.align = HAlign.Center; }
+            else if (pf.jc == "right") { st.align = HAlign.Right; }
+            else { st.align = HAlign.Left; }
+            double adv = TextLayoutEngine.LineAdvance(fm, st);
+            double asc = fm.Ascent();
+            List<LayoutLine> lines = new List<LayoutLine>();
+            if (seg.text != null && seg.text.Length > 0 && pCW > 24.0) {
+                lines = TextLayoutEngine.LayoutParagraph(seg.text, fm, st, pCW);
+            }
+            if (lines.Count == 0) {
+                LayoutLine emptyLn = new LayoutLine();
+                emptyLn.text = "";
+                lines.Add(emptyLn);
+            }
+            double bef = pf.before > 0 ? Units.PointsFromTwips(pf.before) : 0.0;
+            double aft = pf.after > 0 ? Units.PointsFromTwips(pf.after) : 0.0;
+            double ph2 = bef + lines.Count * adv + aft;
+            paraHeights.Add(ph2);
+            paraAdvs.Add(adv);
+            paraAscs.Add(asc);
+            paraBef.Add(bef);
+            paraPts.Add(domPt);
+            paraFmts.Add(pf);
+            paraSegs.Add(seg);
+            paraLines.Add(lines);
+            totalH = totalH + ph2;
+        }
+        if (paraHeights.Count == 0) { return false; }
+
+        double yCur = top ? distPt : (pH - distPt - totalH);
+        if (yCur < 8.0) { yCur = 8.0; }
+        for (int i = 0; i < paraHeights.Count; i = i + 1) {
+            DocParaFormat pf = paraFmts[i];
+            double pTop = yCur + paraBef[i];
+            if (pf.borders != null && pf.borders.top != null && pf.borders.top.IsSet() && !pf.borders.top.IsNone()) {
+                DocxPdfExporter.DrawPageBorderEdge(canvas, pf.borders.top, pML, pTop - 2.0, pML + pCW, pTop - 2.0, 0.0, 1.0);
+            }
+            List<LayoutLine> lines = paraLines[i];
+            for (int li = 0; li < lines.Count; li = li + 1) {
+                double baseY = pTop + li * paraAdvs[i] + paraAscs[i];
+                if (lines[li].text != null && lines[li].text.Length > 0) {
+                    DocxPdfExporter.DrawLayoutLine(canvas, pML, baseY, lines[li], paraSegs[i], paraPts[i], false,
+                        pCW, pageNum, total, "", dateStr, timeStr, doc.page);
+                }
+            }
+            double pBot = pTop + lines.Count * paraAdvs[i];
+            if (pf.borders != null && pf.borders.bottom != null && pf.borders.bottom.IsSet() && !pf.borders.bottom.IsNone()) {
+                DocxPdfExporter.DrawPageBorderEdge(canvas, pf.borders.bottom, pML, pBot + 2.0, pML + pCW, pBot + 2.0, 0.0, -1.0);
+            }
+            yCur = yCur + paraHeights[i];
+        }
+        return true;
+    }
+
     static void RenderHeadersAndFooters(PdfCanvas canvas, DocDocument doc,
         DocPdfFlowState flow, string dateStr, string timeStr) {
         if (doc == null || flow == null) { return; }
@@ -309,36 +471,49 @@ public static partial class DocxPdfExporter {
         for (int pi = 0; pi < total; pi = pi + 1) {
             string hdrRaw = doc.EffectiveHeaderForPage(pi + 1);
             string ftrRaw = doc.EffectiveFooterForPage(pi + 1);
-            if ((hdrRaw == null || hdrRaw.Length == 0) && (ftrRaw == null || ftrRaw.Length == 0)) { continue; }
+            int hdrSlot = DocxPdfExporter.HeaderFooterSlotForPage(doc, true, pi + 1);
+            int ftrSlot = DocxPdfExporter.HeaderFooterSlotForPage(doc, false, pi + 1);
+            bool hasHdrBlk = !doc.headerFooterModified && doc.headerFooterBlocks != null
+                && doc.headerFooterBlocks[hdrSlot] != null && doc.headerFooterBlocks[hdrSlot].Count > 0;
+            bool hasFtrBlk = !doc.headerFooterModified && doc.headerFooterBlocks != null
+                && doc.headerFooterBlocks[ftrSlot] != null && doc.headerFooterBlocks[ftrSlot].Count > 0;
+            if ((hdrRaw == null || hdrRaw.Length == 0) && !hasHdrBlk
+                && (ftrRaw == null || ftrRaw.Length == 0) && !hasFtrBlk) { continue; }
             double pH = flow.PageHAt(pi);
             double pML = flow.MLeftAt(pi);
             double pMT = flow.MTopAt(pi);
             double pMB = flow.MBottomAt(pi);
             double pCW = flow.ContentWAt(pi);
             canvas.current = canvas.pages[pi];
-            if (hdrRaw != null && hdrRaw.Length > 0) {
-                string ht = DocxPdfExporter.EvalFieldTokensWithDoc(hdrRaw, pi + 1, total, dateStr, timeStr, doc);
-                double hy = pMT > 22.0 ? (pMT - 16.0) : 14.0;
-                if (doc.page != null && doc.page.headerDist > 0) {
-                    double hd = Units.PointsFromTwips(doc.page.headerDist) + 9.0;
-                    if (hd < 12.0) { hd = 12.0; }
-                    if (pMT > 18.0 && hd > pMT - 8.0) { hd = pMT - 8.0; }
-                    hy = hd;
+            double hdrDistPt = (doc.page != null && doc.page.headerDist >= 0) ? Units.PointsFromTwips(doc.page.headerDist) : 36.0;
+            double ftrDistPt = (doc.page != null && doc.page.footerDist >= 0) ? Units.PointsFromTwips(doc.page.footerDist) : 36.0;
+            if (!DocxPdfExporter.RenderHeaderFooterSlotBlocks(canvas, doc, hdrSlot, true, pML, pH, pCW, hdrDistPt, pi + 1, total, dateStr, timeStr)) {
+                if (hdrRaw != null && hdrRaw.Length > 0) {
+                    string ht = DocxPdfExporter.EvalFieldTokensWithDoc(hdrRaw, pi + 1, total, dateStr, timeStr, doc);
+                    double hy = pMT > 22.0 ? (pMT - 16.0) : 14.0;
+                    if (doc.page != null && doc.page.headerDist > 0) {
+                        double hd = Units.PointsFromTwips(doc.page.headerDist) + 9.0;
+                        if (hd < 12.0) { hd = 12.0; }
+                        if (pMT > 18.0 && hd > pMT - 8.0) { hd = pMT - 8.0; }
+                        hy = hd;
+                    }
+                    DocxPdfExporter.DrawPdfZoneText(canvas, pML, hy, pCW, ht, 9.0, metaInk);
+                    canvas.DrawLine(pML, hy + 5.0, pML + pCW, hy + 5.0, ruleCol, 0.5, false);
                 }
-                DocxPdfExporter.DrawPdfZoneText(canvas, pML, hy, pCW, ht, 9.0, metaInk);
-                canvas.DrawLine(pML, hy + 5.0, pML + pCW, hy + 5.0, ruleCol, 0.5, false);
             }
-            if (ftrRaw != null && ftrRaw.Length > 0) {
-                string ft = DocxPdfExporter.EvalFieldTokensWithDoc(ftrRaw, pi + 1, total, dateStr, timeStr, doc);
-                double fy = pH - (pMB > 22.0 ? (pMB - 16.0) : 14.0);
-                if (doc.page != null && doc.page.footerDist > 0) {
-                    double fd = Units.PointsFromTwips(doc.page.footerDist);
-                    if (fd < 12.0) { fd = 12.0; }
-                    if (pMB > 18.0 && fd > pMB - 10.0) { fd = pMB - 10.0; }
-                    fy = pH - fd;
+            if (!DocxPdfExporter.RenderHeaderFooterSlotBlocks(canvas, doc, ftrSlot, false, pML, pH, pCW, ftrDistPt, pi + 1, total, dateStr, timeStr)) {
+                if (ftrRaw != null && ftrRaw.Length > 0) {
+                    string ft = DocxPdfExporter.EvalFieldTokensWithDoc(ftrRaw, pi + 1, total, dateStr, timeStr, doc);
+                    double fy = pH - (pMB > 22.0 ? (pMB - 16.0) : 14.0);
+                    if (doc.page != null && doc.page.footerDist > 0) {
+                        double fd = Units.PointsFromTwips(doc.page.footerDist);
+                        if (fd < 12.0) { fd = 12.0; }
+                        if (pMB > 18.0 && fd > pMB - 10.0) { fd = pMB - 10.0; }
+                        fy = pH - fd;
+                    }
+                    canvas.DrawLine(pML, fy - 11.0, pML + pCW, fy - 11.0, ruleCol, 0.5, false);
+                    DocxPdfExporter.DrawPdfZoneText(canvas, pML, fy, pCW, ft, 9.0, metaInk);
                 }
-                canvas.DrawLine(pML, fy - 11.0, pML + pCW, fy - 11.0, ruleCol, 0.5, false);
-                DocxPdfExporter.DrawPdfZoneText(canvas, pML, fy, pCW, ft, 9.0, metaInk);
             }
         }
         canvas.current = saved;
@@ -1709,8 +1884,10 @@ public static partial class DocxPdfExporter {
             segAligns = new List<string>();
             segLeaders = new List<string>();
             for (int ti = 0; ti < pf.tabStopsTwips.Count; ti = ti + 1) {
+                string ta = pf.TabStopAlignAt(ti);
+                if (ta == "clear" || ta == "bar") { continue; }
                 segTabs.Add(Units.PointsFromTwips(pf.tabStopsTwips[ti]));
-                segAligns.Add(pf.TabStopAlignAt(ti));
+                segAligns.Add(ta);
                 segLeaders.Add(pf.TabStopLeaderAt(ti));
             }
         }
@@ -1763,7 +1940,7 @@ public static partial class DocxPdfExporter {
                 } else {
                     cur.colBreakBefore = true;
                 }
-            } else if (r.brType == DocBreakKind.Line) {
+            } else if (r.brType == DocBreakKind.Line || r.brType == DocBreakKind.CarriageReturn) {
                 sb.Append("\n");
                 cur.spans.Add(new DocPdfRunSpan(bytePos, bytePos + 1, eff, isLink, linkUrl, r.isMath));
                 bytePos = bytePos + 1;
@@ -1935,6 +2112,8 @@ public static partial class DocxPdfExporter {
         if (pf.tabStopsTwips != null && pf.tabStopsTwips.Count > 0) {
             st.tabStops = new List<double>();
             for (int ti = 0; ti < pf.tabStopsTwips.Count; ti = ti + 1) {
+                string ta = pf.TabStopAlignAt(ti);
+                if (ta == "clear" || ta == "bar") { continue; }
                 st.tabStops.Add(Units.PointsFromTwips(pf.tabStopsTwips[ti]));
             }
         }

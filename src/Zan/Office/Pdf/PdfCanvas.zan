@@ -163,17 +163,54 @@ public class PdfCanvas {
         this.activeTabLeaders = leaders;
     }
 
-    private double MeasureTabAheadWidth(string text, int startIdx, bool stopAtDot,
-        double sz, PdfTtfRunResolver resolver, PdfFontMetrics fm, double charExtraPt) {
-        double w = 0.0;
+    private int FindDecimalStopByte(string text, int startIdx) {
         int pos = startIdx;
         int[] cpBuf = this.cpScratch;
+        int lastDot = -1;
+        int lastComma = -1;
+        int lastArabic = -1;
+        int fieldEnd = text.Length;
         while (pos < text.Length) {
             int u = Encoding.DecodeCodePoint(text, pos, cpBuf);
             if (u <= 0) { break; }
             int c = cpBuf[0];
+            if (c == 9 || c == 10 || c == 13) { fieldEnd = pos; break; }
+            if (c == 46) { lastDot = pos; }
+            else if (c == 44) { lastComma = pos; }
+            else if (c == 1643) { lastArabic = pos; }
+            pos = pos + u;
+        }
+        if (lastArabic >= 0) { return lastArabic; }
+        if (lastDot >= 0 && lastComma >= 0) {
+            return lastDot > lastComma ? lastDot : lastComma;
+        }
+        if (lastDot >= 0) { return lastDot; }
+        if (lastComma >= 0) {
+            int digitsAfter = 0;
+            int scan = lastComma + 1;
+            while (scan < fieldEnd && text[scan] >= 48 && text[scan] <= 57) {
+                digitsAfter = digitsAfter + 1;
+                scan = scan + 1;
+            }
+            bool hasDigitBefore = lastComma > startIdx && text[lastComma - 1] >= 48 && text[lastComma - 1] <= 57;
+            if (digitsAfter > 0 && !(hasDigitBefore && digitsAfter == 3)) {
+                return lastComma;
+            }
+        }
+        return fieldEnd;
+    }
+
+    private double MeasureTabAheadWidth(string text, int startIdx, bool stopAtDot,
+        double sz, PdfTtfRunResolver resolver, PdfFontMetrics fm, double charExtraPt) {
+        double w = 0.0;
+        int pos = startIdx;
+        int limit = stopAtDot ? this.FindDecimalStopByte(text, startIdx) : text.Length;
+        int[] cpBuf = this.cpScratch;
+        while (pos < limit) {
+            int u = Encoding.DecodeCodePoint(text, pos, cpBuf);
+            if (u <= 0) { break; }
+            int c = cpBuf[0];
             if (c == 9 || c == 10 || c == 13) { break; }
-            if (stopAtDot && c == 46) { break; }
             int gid = 0;
             bool sb = false;
             int fb = -1;
@@ -459,6 +496,51 @@ public class PdfCanvas {
         int last = this.current.savedHeights.Count - 1;
         this.current.height = this.current.savedHeights[last];
         this.current.savedHeights.RemoveAt(last);
+        this.current.ops.Append("Q\n");
+    }
+
+    // 围绕矩形中心压入旋转/水平翻转/垂直翻转仿射变换（供带变换的图框等矢量绘制复用）。
+    public void PushFrameTransform(double x, double y, double w, double h,
+        double rotDeg, bool flipH, bool flipV) {
+        if (this.current == null) { return; }
+        double cx = x + w * 0.5;
+        double cy = this.current.FlipY(y + h * 0.5);
+        double rad = (0.0 - rotDeg) * 3.141592653589793 / 180.0;
+        double cs = Math.Cos(rad);
+        double sn = Math.Sin(rad);
+        double sx = flipH ? -1.0 : 1.0;
+        double sy = flipV ? -1.0 : 1.0;
+        StringBuilder ops = this.current.ops;
+        ops.Append("q\n1 0 0 1 ");
+        PdfTextEncoding.AppendNum(ops, cx);
+        ops.Append((byte)32);
+        PdfTextEncoding.AppendNum(ops, cy);
+        ops.Append(" cm\n");
+        if (rotDeg != 0.0) {
+            PdfTextEncoding.AppendNum(ops, cs);
+            ops.Append((byte)32);
+            PdfTextEncoding.AppendNum(ops, sn);
+            ops.Append((byte)32);
+            PdfTextEncoding.AppendNum(ops, 0.0 - sn);
+            ops.Append((byte)32);
+            PdfTextEncoding.AppendNum(ops, cs);
+            ops.Append(" 0 0 cm\n");
+        }
+        if (flipH || flipV) {
+            PdfTextEncoding.AppendNum(ops, sx);
+            ops.Append(" 0 0 ");
+            PdfTextEncoding.AppendNum(ops, sy);
+            ops.Append(" 0 0 cm\n");
+        }
+        ops.Append("1 0 0 1 ");
+        PdfTextEncoding.AppendNum(ops, 0.0 - cx);
+        ops.Append((byte)32);
+        PdfTextEncoding.AppendNum(ops, 0.0 - cy);
+        ops.Append(" cm\n");
+    }
+
+    public void PopFrameTransform() {
+        if (this.current == null) { return; }
         this.current.ops.Append("Q\n");
     }
 
@@ -794,9 +876,9 @@ public class PdfCanvas {
                     }
                 }
                 double targetX = lineOriginX + stop;
-                if (tAlign == "right" || tAlign == "center" || tAlign == "decimal") {
+                if (tAlign == "right" || tAlign == "end" || tAlign == "center" || tAlign == "decimal") {
                     double aheadW = this.MeasureTabAheadWidth(text, i + used, tAlign == "decimal", sz, resolver, fm, charExtraPt);
-                    if (tAlign == "right" || tAlign == "decimal") {
+                    if (tAlign == "right" || tAlign == "end" || tAlign == "decimal") {
                         targetX = lineOriginX + stop - aheadW;
                     } else if (tAlign == "center") {
                         targetX = lineOriginX + stop - aheadW * 0.5;
