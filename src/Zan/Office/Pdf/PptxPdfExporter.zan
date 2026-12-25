@@ -13,11 +13,13 @@ class PptPdfRunSpan {
     public int byteStart;
     public int byteEnd;
     public PptRunFormat fmt;
+    public string hyperlinkUrl;
 
-    public PptPdfRunSpan(int s, int e, PptRunFormat f) {
+    public PptPdfRunSpan(int s, int e, PptRunFormat f, string hlink) {
         this.byteStart = s;
         this.byteEnd = e;
         this.fmt = f;
+        this.hyperlinkUrl = hlink != null ? hlink : "";
     }
 }
 
@@ -1802,7 +1804,7 @@ public static class PptxPdfExporter {
             }
             if (r.isBr) {
                 sb.Append("\n");
-                spans.Add(new PptPdfRunSpan(bytePos, bytePos + 1, r.runFormat));
+                spans.Add(new PptPdfRunSpan(bytePos, bytePos + 1, r.runFormat, ""));
                 bytePos = bytePos + 1;
             } else if (evalRt != "") {
                 string rt = evalRt;
@@ -1810,7 +1812,7 @@ public static class PptxPdfExporter {
                     rt = PptxPdfExporter.ApplyAsciiCaps(rt);
                 }
                 sb.Append(rt);
-                spans.Add(new PptPdfRunSpan(bytePos, bytePos + rt.Length, r.runFormat));
+                spans.Add(new PptPdfRunSpan(bytePos, bytePos + rt.Length, r.runFormat, r.hyperlinkUrl));
                 bytePos = bytePos + rt.Length;
             }
         }
@@ -2000,15 +2002,17 @@ public static class PptxPdfExporter {
                 szPt = szPt * 0.65;
                 if (szPt < 5.0) { szPt = 5.0; }
             }
+            bool isLink = sp.hyperlinkUrl != null && sp.hyperlinkUrl.Length > 0;
             bool bold = rf.bold == PptTriState.On;
             bool italic = rf.italic == PptTriState.On;
-            bool under = rf.underline != "" && rf.underline != "none";
+            bool under = (rf.underline != "" && rf.underline != "none") || (isLink && rf.underline == "");
             bool strike = rf.strike != "" && rf.strike != "noStrike";
             double effCharExtra = ln.charExtra;
             if (rf.spc != 0) {
                 effCharExtra = effCharExtra + (rf.spc / 100.0);
             }
-            PdfColor ink = PdfCanvas.ColorFromArgb(rf.EffectiveColor(), defaultInk);
+            PdfColor fallbackInk = isLink ? PdfColor.FromRgb(5, 99, 193) : defaultInk;
+            PdfColor ink = PdfCanvas.ColorFromArgb(rf.EffectiveColor(), fallbackInk);
             string effFont = (rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : ((rf.csFont != null && rf.csFont.Length > 0) ? rf.csFont : (rf.symFont != null ? rf.symFont : ""));
             Argb hl = rf.EffectiveHighlight();
             if (!hl.IsNone()) {
@@ -2021,6 +2025,9 @@ public static class PptxPdfExporter {
             double xStart = curX;
             curX = canvas.DrawTextRunJustifiedTabbedEx(curX, runBaseY, slice, szPt,
                 ink, bold, italic, under && !customUnder, strike, ln.spaceExtra, effCharExtra, effFont, rf.eastAsia, boxX + ln.startX, pl.tabAdvance);
+            if (isLink && curX > xStart) {
+                canvas.AddLinkAnnotation(xStart, runBaseY - szPt * 0.85, curX - xStart, szPt * 1.1, sp.hyperlinkUrl);
+            }
             if (customUnder && curX > xStart) {
                 double ulw = szPt >= 24.0 ? 1.1 : 0.75;
                 double uy = runBaseY + szPt * 0.14;
