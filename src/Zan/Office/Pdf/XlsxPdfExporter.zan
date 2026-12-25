@@ -567,6 +567,10 @@ public static class XlsxPdfExporter {
         bool bw = sh != null && sh.blackAndWhite;
 
         // 顶部工作表标题 + 分页指示（若配置了自定义打印页眉或首页不同则按 ECMA-376 展开渲染）。
+        double hdrDistPt = (sh != null && sh.marginHeaderIn >= 0.0) ? (sh.marginHeaderIn * 72.0) : 21.6;
+        if (hdrDistPt < 4.0) { hdrDistPt = 4.0; }
+        if (hdrDistPt > pageH * 0.35) { hdrDistPt = pageH * 0.35; }
+        double hdrBaseY = hdrDistPt + 8.0;
         bool useCustomHdr = sh.HasAnyPrintHeader() || (sh.headerFooterDifferentFirst && isFirstTile);
         if (useCustomHdr) {
             string effHdr = sh.EffectivePrintHeader(isFirstTile, seq);
@@ -578,24 +582,24 @@ public static class XlsxPdfExporter {
                     out hL, out hC, out hR);
                 PdfColor hdrCol = bw ? PdfColor.Black : PdfColor.FromRgb(40, 40, 40);
                 if (hL.Length > 0) {
-                    canvas.DrawTextRun(gridX, marginT + 8.0, hL, 9.0, hdrCol, false, false, false, false);
+                    canvas.DrawTextRun(gridX, hdrBaseY, hL, 9.0, hdrCol, false, false, false, false);
                 }
                 if (hC.Length > 0) {
                     double cw = PdfFontMetrics.MeasureString(hC, 9.0, false);
-                    canvas.DrawTextRun(gridX + (contentW - cw) * 0.5, marginT + 8.0, hC, 9.0, hdrCol, false, false, false, false);
+                    canvas.DrawTextRun(gridX + (contentW - cw) * 0.5, hdrBaseY, hC, 9.0, hdrCol, false, false, false, false);
                 }
                 if (hR.Length > 0) {
                     double rw = PdfFontMetrics.MeasureString(hR, 9.0, false);
-                    canvas.DrawTextRun(pageW - marginR - rw, marginT + 8.0, hR, 9.0, hdrCol, false, false, false, false);
+                    canvas.DrawTextRun(pageW - marginR - rw, hdrBaseY, hR, 9.0, hdrCol, false, false, false, false);
                 }
             }
         } else {
-            canvas.DrawTextRun(gridX, marginT + 8.0,
+            canvas.DrawTextRun(gridX, hdrBaseY,
                 sh.name, 10.5, bw ? PdfColor.Black : PdfColor.FromRgb(40, 40, 40), true, false, false, false);
             string pgLabel = "第 " + seq.ToString() + " / " + totalPages.ToString() + " 页";
             double pgLabelW = PdfFontMetrics.MeasureString(pgLabel, 9.0, false);
             canvas.DrawTextRun(pageW - marginR - pgLabelW,
-                marginT + 8.0,
+                hdrBaseY,
                 pgLabel, 9.0, bw ? PdfColor.Black : PdfColor.Gray(0.45), false, false, false, false);
         }
 
@@ -1004,7 +1008,11 @@ public static class XlsxPdfExporter {
             string fR = "";
             SheetHeaderFooter.ParseAndExpand(effFtr, seq, totalPages, sh.name, "", "", "",
                 out fL, out fC, out fR);
-            double ftrY = gridY + contentH + 10.0;
+            double ftrDistPt = (sh != null && sh.marginFooterIn >= 0.0) ? (sh.marginFooterIn * 72.0) : 21.6;
+            if (ftrDistPt < 4.0) { ftrDistPt = 4.0; }
+            if (ftrDistPt > pageH * 0.35) { ftrDistPt = pageH * 0.35; }
+            double ftrY = pageH - ftrDistPt - 2.0;
+            if (ftrY > pageH - 4.0) { ftrY = pageH - 4.0; }
             PdfColor ftrCol = bw ? PdfColor.Black : PdfColor.Gray(0.42);
             if (fL.Length > 0) {
                 canvas.DrawTextRun(gridX, ftrY, fL, 8.5, ftrCol, false, false, false, false);
