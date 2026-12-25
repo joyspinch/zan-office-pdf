@@ -606,6 +606,12 @@ public static partial class DocxPdfExporter {
     static void PaintPdfTableRow(PdfCanvas canvas, List<DocPdfCellLayout> cellLayouts, double maxRowH,
         double colX, double rowY, double padX, int totalPages, string dateStr, string timeStr,
         List<DocPdfCellNestedTable> nestedArena) {
+        DocxPdfExporter.PaintPdfTableRow(canvas, cellLayouts, maxRowH, colX, rowY, padX, totalPages, dateStr, timeStr, nestedArena, null);
+    }
+
+    static void PaintPdfTableRow(PdfCanvas canvas, List<DocPdfCellLayout> cellLayouts, double maxRowH,
+        double colX, double rowY, double padX, int totalPages, string dateStr, string timeStr,
+        List<DocPdfCellNestedTable> nestedArena, DocPageSetup page) {
         int curPIdxT = canvas.PageCount() - 1;
         for (int ci = 0; ci < cellLayouts.Count; ci = ci + 1) {
             DocPdfCellLayout cl = cellLayouts[ci];
@@ -660,7 +666,7 @@ public static partial class DocxPdfExporter {
                     } else {
                         for (int li = 0; li < plines.Count; li = li + 1) {
                             LayoutLine ln = plines[li];
-                            string lineTxt = ln.text != null ? DocxPdfExporter.EvalFieldTokens(ln.text, curPIdxT + 1, totalPages, dateStr, timeStr) : "";
+                            string lineTxt = ln.text != null ? DocxPdfExporter.EvalFieldTokensWithPage(ln.text, curPIdxT + 1, totalPages, dateStr, timeStr, page) : "";
                             if (lineTxt != "") {
                                 double lcx = rotAngle < 0.0
                                     ? (rx + cl.w - cPadR - hOff - (colPos + adv * 0.5))
@@ -685,7 +691,7 @@ public static partial class DocxPdfExporter {
                         ? cl.paraBaselines[pi] : (dPt * 0.85);
                     for (int li = 0; li < plines.Count; li = li + 1) {
                         DocxPdfExporter.DrawLayoutLine(canvas, rx + cPadL, py + asc,
-                            plines[li], pseg, dPt, false, textW, curPIdxT + 1, totalPages, "", dateStr, timeStr);
+                            plines[li], pseg, dPt, false, textW, curPIdxT + 1, totalPages, "", dateStr, timeStr, page);
                         py = py + adv;
                     }
                 }
@@ -713,7 +719,7 @@ public static partial class DocxPdfExporter {
                 for (int nri = 0; nri < nt.rows.Count; nri = nri + 1) {
                     double nrH = nt.rowHs[nri];
                     DocxPdfExporter.PaintPdfTableRow(canvas, nt.rows[nri], nrH,
-                        rx + cPadL, ny, nt.padX, totalPages, dateStr, timeStr, nestedArena);
+                        rx + cPadL, ny, nt.padX, totalPages, dateStr, timeStr, nestedArena, page);
                     ny = ny + nrH;
                 }
             }
@@ -915,10 +921,10 @@ public static partial class DocxPdfExporter {
 
     static void FlushPdfTablePageRows(PdfCanvas canvas, List<List<DocPdfCellLayout>> pendingRows,
         List<double> pendingRowHs, List<double> pendingRowYs, double colX, double padX,
-        int totalPages, string dateStr, string timeStr, List<DocPdfCellNestedTable> nestedArena) {
+        int totalPages, string dateStr, string timeStr, List<DocPdfCellNestedTable> nestedArena, DocPageSetup page) {
         for (int i = 0; i < pendingRows.Count; i = i + 1) {
             DocxPdfExporter.PaintPdfTableRow(canvas, pendingRows[i], pendingRowHs[i],
-                colX, pendingRowYs[i], padX, totalPages, dateStr, timeStr, nestedArena);
+                colX, pendingRowYs[i], padX, totalPages, dateStr, timeStr, nestedArena, page);
         }
         pendingRows.Clear();
         pendingRowHs.Clear();
@@ -1371,7 +1377,7 @@ public static partial class DocxPdfExporter {
                     lastRowCells[k] = null;
                 }
                 DocxPdfExporter.FlushPdfTablePageRows(canvas, pendingRows, pendingRowHs, pendingRowYs,
-                    flow.ColX(), padX, totalPages, dateStr, timeStr, nestedArena);
+                    flow.ColX(), padX, totalPages, dateStr, timeStr, nestedArena, doc != null ? doc.page : null);
                 flow.AdvanceColumnOrPage(canvas, fnTracker);
                 // 上一页的 vMerge 组已关闭：下一页本行恢复自身基础高度，避免继承已失效的 vMergeRemain 虚高。
                 maxRowH = baseRowH;
@@ -1383,7 +1389,7 @@ public static partial class DocxPdfExporter {
                         double hColX = flow.ColX();
                         for (int hi = 0; hi < headerLayouts.Count; hi = hi + 1) {
                             double hH = headerRowHs[hi];
-                            DocxPdfExporter.PaintPdfTableRow(canvas, headerLayouts[hi], hH, hColX, flow.curY, padX, totalPages, dateStr, timeStr, nestedArena);
+                            DocxPdfExporter.PaintPdfTableRow(canvas, headerLayouts[hi], hH, hColX, flow.curY, padX, totalPages, dateStr, timeStr, nestedArena, doc != null ? doc.page : null);
                             flow.RecordUsage(canvas.PageCount() - 1, flow.curY + hH);
                             flow.curY = flow.curY + hH;
                         }
@@ -1468,12 +1474,18 @@ public static partial class DocxPdfExporter {
             flow.curY = flow.curY + maxRowH;
         }
         DocxPdfExporter.FlushPdfTablePageRows(canvas, pendingRows, pendingRowHs, pendingRowYs,
-            flow.ColX(), padX, totalPages, dateStr, timeStr, nestedArena);
+            flow.ColX(), padX, totalPages, dateStr, timeStr, nestedArena, doc != null ? doc.page : null);
     }
 
     static void DrawLayoutLine(PdfCanvas canvas, double boxX, double baseY,
         LayoutLine ln, DocPdfParaSegment seg, double domPt, bool isTocEntry, double contentW,
         int pageNum, int totalPages, string tocPageOverride, string dateStr, string timeStr) {
+        DocxPdfExporter.DrawLayoutLine(canvas, boxX, baseY, ln, seg, domPt, isTocEntry, contentW, pageNum, totalPages, tocPageOverride, dateStr, timeStr, null);
+    }
+
+    static void DrawLayoutLine(PdfCanvas canvas, double boxX, double baseY,
+        LayoutLine ln, DocPdfParaSegment seg, double domPt, bool isTocEntry, double contentW,
+        int pageNum, int totalPages, string tocPageOverride, string dateStr, string timeStr, DocPageSetup page) {
         if (isTocEntry && ln.text != null) {
             int tPos = ln.text.LastIndexOf("\t");
             if (tPos >= 0) {
@@ -1505,7 +1517,7 @@ public static partial class DocxPdfExporter {
         }
         if (ln.text == null || ln.text == "" || seg.spans.Count == 0) {
             if (ln.text != null && ln.text != "") {
-                string lineTxt = DocxPdfExporter.EvalFieldTokens(ln.text, pageNum, totalPages, dateStr, timeStr);
+                string lineTxt = DocxPdfExporter.EvalFieldTokensWithPage(ln.text, pageNum, totalPages, dateStr, timeStr, page);
                 double originX0 = boxX + ln.startX;
                 if ((seg.align == HAlign.Center || seg.align == HAlign.Right) && lineTxt != ln.text) {
                     double rawW0 = PdfFontMetrics.MeasureString(ln.text, domPt, false);
@@ -1535,7 +1547,7 @@ public static partial class DocxPdfExporter {
                 if (rawSl.IndexOf("{PAGE}") < 0 && rawSl.IndexOf("{NUMPAGES}") < 0 && rawSl.IndexOf("{PAGES}") < 0) {
                     continue;
                 }
-                string evalSl = DocxPdfExporter.EvalFieldTokens(rawSl, pageNum, totalPages, dateStr, timeStr);
+                string evalSl = DocxPdfExporter.EvalFieldTokensWithPage(rawSl, pageNum, totalPages, dateStr, timeStr, page);
                 if (evalSl != rawSl) {
                     DocRunFormat drf = dsp.fmt;
                     double dSz = drf.szHalf > 0 ? (drf.szHalf / 2.0) : domPt;
@@ -1562,7 +1574,7 @@ public static partial class DocxPdfExporter {
             if (oe > seg.text.Length) { oe = seg.text.Length; }
             string slice = seg.text.Substring(os, oe - os);
             if (slice == "" || slice == "\n") { continue; }
-            slice = DocxPdfExporter.EvalFieldTokens(slice, pageNum, totalPages, dateStr, timeStr);
+            slice = DocxPdfExporter.EvalFieldTokensWithPage(slice, pageNum, totalPages, dateStr, timeStr, page);
             DocRunFormat rf = sp.fmt;
             if (rf != null && rf.vanish == DocTriState.On) { continue; }
             if (rf != null && (rf.caps == DocTriState.On || rf.smallCaps == DocTriState.On)) { slice = DocxPdfExporter.ApplyAsciiCaps(slice); }

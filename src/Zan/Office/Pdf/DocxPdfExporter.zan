@@ -526,7 +526,7 @@ public static partial class DocxPdfExporter {
                             PdfColor.FromRgb(40, 40, 40), false, false, false, false, 0.0);
                     }
                     DocxPdfExporter.DrawLayoutLine(canvas, colX, baseY, ln, seg, domPt,
-                        p.tocRole == 2, narrowW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr);
+                        p.tocRole == 2, narrowW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr, doc != null ? doc.page : null);
                     flow.RecordUsage(curPIdx, flow.curY + lineBoxH);
                     flow.curY = flow.curY + lineAdv;
                     consumedBytes = ln.byteEnd;
@@ -563,7 +563,7 @@ public static partial class DocxPdfExporter {
                             }
                             double baseY = flow.curY + lineBaseline;
                             DocxPdfExporter.DrawLayoutLine(canvas, flow.ColX(), baseY, rln, seg, domPt,
-                                p.tocRole == 2, flow.colW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr);
+                                p.tocRole == 2, flow.colW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr, doc != null ? doc.page : null);
                             flow.RecordUsage(curPIdx, flow.curY + lineBoxH);
                             flow.curY = flow.curY + lineAdv;
                         }
@@ -666,7 +666,7 @@ public static partial class DocxPdfExporter {
                         PdfColor.FromRgb(40, 40, 40), false, false, false, false, 0.0);
                 }
                 DocxPdfExporter.DrawLayoutLine(canvas, colX, baseY, ln, seg, domPt,
-                    p.tocRole == 2, flow.colW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr);
+                    p.tocRole == 2, flow.colW, curPIdx + 1, totalPages, tocPgOverride, dateStr, timeStr, doc != null ? doc.page : null);
                 flow.RecordUsage(curPIdx, flow.curY + lineBoxH);
                 flow.curY = flow.curY + lineAdv;
             }
