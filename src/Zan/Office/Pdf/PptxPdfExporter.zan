@@ -1206,37 +1206,44 @@ public static class PptxPdfExporter {
                         int percent = p.paraFormat.lnSpcPct;
                         double fixedStep = p.paraFormat.lnSpcPts / 100.0;
                         pl.lineAdv = PptTableLineMetrics.LineStep(pl.fontPt, percent, fixedStep);
-                        double natural = pl.fontPt * 0.85;
+                        double natural = 0.0;
                         for (int si = 0; si < pl.spans.Count; si++) {
-                            PptRunFormat rf = pl.spans[si].fmt;
-                            if (rf == null || (rf.sz > 0 && rf.sz / 100.0 < pl.fontPt)) { continue; }
-                            natural = PptTableLineMetrics.Baseline(pl.fontPt, pl.text, rf.fontName,
+                            PptPdfRunSpan rs = pl.spans[si];
+                            PptRunFormat rf = rs.fmt;
+                            if (rf == null || (rf.sz > 0 && rf.sz / 100.0 < pl.fontPt - 0.05)) { continue; }
+                            string segTxt = (rs.byteStart >= 0 && rs.byteEnd > rs.byteStart && rs.byteEnd <= pl.text.Length)
+                                ? pl.text.Substring(rs.byteStart, rs.byteEnd - rs.byteStart)
+                                : pl.text;
+                            double cand = PptTableLineMetrics.Baseline(pl.fontPt, segTxt, rf.fontName,
                                 rf.eastAsia, rf.bold == PptTriState.On, rf.italic == PptTriState.On);
-                            break;
+                            if (cand > natural) { natural = cand; }
                         }
+                        if (natural <= 0.0) { natural = pl.fontPt * 0.85; }
                         pl.tableAscent = PptTableLineMetrics.FirstBaseline(natural, pl.lineAdv, percent, fixedStep);
                         pl.tableTail = pl.tableAscent - natural + PptTableLineMetrics.Advance(pl.fontPt) - pl.lineAdv;
                         layouts.Add(pl);
                         int lc = pl.lines.Count > 0 ? pl.lines.Count : 1;
-                        if (pi > 0) {
+                        if (pi > 0 || tc.txBody.spcFirstLastPara) {
                             totalH = totalH + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
                         }
                         totalH = totalH + lc * pl.lineAdv + pl.tableTail;
-                        totalH = totalH + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
+                        if (pi < tc.txBody.paras.Count - 1 || tc.txBody.spcFirstLastPara) {
+                            totalH = totalH + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcAftPts, p.paraFormat.spcAftPct, pl.lineAdv);
+                        }
                     }
 
                     canvas.PushClip(cx + 0.5, cy + 0.5, cw > 1.0 ? cw - 1.0 : 1.0, ch > 1.0 ? ch - 1.0 : 1.0);
                     if (isVertCell) {
                         double rotAngle = cellVert == "vert270" ? 90.0 : -90.0;
                         double hOff = 0.0;
-                        if (effAnchor == "ctr") { hOff = (boxW - totalH) * 0.5; }
+                        if (effAnchor == "ctr" || (effAnchor == "" && tc.anchorCtr)) { hOff = (boxW - totalH) * 0.5; }
                         else if (effAnchor == "b") { hOff = boxW - totalH; }
                         if (hOff < 0.0) { hOff = 0.0; }
                         double colPos = 0.0;
                         for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
                             PptPdfParaLayout pl = layouts[pi];
                             PptParagraph p = tc.txBody.paras[pi];
-                            if (pi > 0) {
+                            if (pi > 0 || tc.txBody.spcFirstLastPara) {
                                 colPos = colPos + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
                             }
                             PdfColor lineInk = cellInk;
@@ -1268,7 +1275,7 @@ public static class PptxPdfExporter {
                         }
                     } else {
                         VAlign va = VAlign.Top;
-                        if (effAnchor == "ctr") { va = VAlign.Center; }
+                        if (effAnchor == "ctr" || (effAnchor == "" && tc.anchorCtr)) { va = VAlign.Center; }
                         else if (effAnchor == "b") { va = VAlign.Bottom; }
                         double vOff = TextLayoutEngine.VerticalOffset(va, totalH, boxH);
                         if (vOff < 0.0) { vOff = 0.0; }
@@ -1277,7 +1284,7 @@ public static class PptxPdfExporter {
                         for (int pi = 0; pi < layouts.Count; pi = pi + 1) {
                             PptPdfParaLayout pl = layouts[pi];
                             PptParagraph p = tc.txBody.paras[pi];
-                            if (pi > 0) {
+                            if (pi > 0 || tc.txBody.spcFirstLastPara) {
                                 textY = textY + PptxPdfExporter.ParaSpacingPt(p.paraFormat.spcBefPts, p.paraFormat.spcBefPct, pl.lineAdv);
                             }
                             double asc = pl.tableAscent;
@@ -2167,6 +2174,7 @@ public static class PptxPdfExporter {
         bool domItalic = false;
         string domLat = "";
         string domEa = "";
+        double domSpcPt = 0.0;
         bool domSet = false;
         int bytePos = 0;
 
@@ -2183,6 +2191,7 @@ public static class PptxPdfExporter {
                 domItalic = r.runFormat.italic == PptTriState.On;
                 domLat = (r.runFormat.fontName != null && r.runFormat.fontName.Length > 0) ? r.runFormat.fontName : ((r.runFormat.csFont != null && r.runFormat.csFont.Length > 0) ? r.runFormat.csFont : (r.runFormat.symFont != null ? r.runFormat.symFont : ""));
                 domEa = r.runFormat.eastAsia != null ? r.runFormat.eastAsia : "";
+                domSpcPt = r.runFormat.spc != 0 ? (r.runFormat.spc / 100.0) : 0.0;
             }
             if (r.isBr) {
                 sb.Append("\n");
@@ -2204,8 +2213,8 @@ public static class PptxPdfExporter {
         string algn = p.paraFormat.algn;
         if (algn == "ctr") { st.align = HAlign.Center; }
         else if (algn == "r") { st.align = HAlign.Right; }
-        else if (algn == "just") { st.align = HAlign.Justify; }
-        else if (algn == "dist") { st.align = HAlign.Distributed; }
+        else if (algn == "just" || algn == "justLow") { st.align = HAlign.Justify; }
+        else if (algn == "dist" || algn == "thaiDist") { st.align = HAlign.Distributed; }
         else if (algn == "" && p.paraFormat.rtl == PptTriState.On) { st.align = HAlign.Right; }
         else { st.align = HAlign.Left; }
 
@@ -2220,6 +2229,7 @@ public static class PptxPdfExporter {
         }
 
         PdfFontMetrics fm = new PdfFontMetrics(domPt, domBold, domItalic, domLat, domEa);
+        fm.charExtraPt = domSpcPt;
         double marLPt = p.paraFormat.marL > 0 ? Units.PointsFromEmu(p.paraFormat.marL) : 0.0;
         double marRPt = p.paraFormat.marR > 0 ? Units.PointsFromEmu(p.paraFormat.marR) : 0.0;
         if (marRPt > 0.0) { st.rightIndent = marRPt; }
@@ -2310,7 +2320,8 @@ public static class PptxPdfExporter {
                 bool si2 = rf != null && rf.italic == PptTriState.On;
                 string fn = (rf != null && rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : ((rf != null && rf.csFont != null && rf.csFont.Length > 0) ? rf.csFont : ((rf != null && rf.symFont != null) ? rf.symFont : ""));
                 string ea = (rf != null && rf.eastAsia != null) ? rf.eastAsia : "";
-                if (Math.Abs(spt - domPt) > 0.05 || sb2 != domBold || si2 != domItalic || fn != domLat || ea != domEa) { hasDiff = true; break; }
+                double ssp = (rf != null && rf.spc != 0) ? (rf.spc / 100.0) : 0.0;
+                if (Math.Abs(spt - domPt) > 0.05 || sb2 != domBold || si2 != domItalic || fn != domLat || ea != domEa || Math.Abs(ssp - domSpcPt) > 0.005) { hasDiff = true; break; }
             }
             if (hasDiff) {
                 mspans = new List<TextMetricSpan>();
@@ -2322,7 +2333,9 @@ public static class PptxPdfExporter {
                     bool si2 = rf != null && rf.italic == PptTriState.On;
                     string fn = (rf != null && rf.fontName != null && rf.fontName.Length > 0) ? rf.fontName : ((rf != null && rf.csFont != null && rf.csFont.Length > 0) ? rf.csFont : ((rf != null && rf.symFont != null) ? rf.symFont : ""));
                     string ea = (rf != null && rf.eastAsia != null) ? rf.eastAsia : "";
-                    mspans.Add(new TextMetricSpan(rs.byteStart, rs.byteEnd, new PdfFontMetrics(spt, sb2, si2, fn, ea)));
+                    PdfFontMetrics sfm = new PdfFontMetrics(spt, sb2, si2, fn, ea);
+                    if (rf != null && rf.spc != 0) { sfm.charExtraPt = rf.spc / 100.0; }
+                    mspans.Add(new TextMetricSpan(rs.byteStart, rs.byteEnd, sfm));
                 }
             }
         }
