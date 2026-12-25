@@ -162,7 +162,7 @@ public static class PptxPdfExporter {
             if (title == "") {
                 title = PptxPdfExporter.FindFirstTitleInShapes(sl.shapes, false, 0);
             }
-            sb.Append("## 第 " + (i + 1).ToString() + " 页");
+            sb.Append("## 第 " + pres.SlideNumberAt(i).ToString() + " 页");
             if (title != "") {
                 sb.Append("：" + title);
             }
@@ -215,7 +215,7 @@ public static class PptxPdfExporter {
             canvas.AddPage(slideW, pageH);
             canvas.FillRect(0.0, 0.0, slideW, slideH, PdfColor.White);
             if (includeNotes) {
-                PptxPdfExporter.RenderNotesBand(canvas, 0, slideW, slideH, notesBandH, "");
+                PptxPdfExporter.RenderNotesBand(canvas, pres.SlideNumberAt(0), slideW, slideH, notesBandH, "");
             }
         } else {
             int visibleCount = 0;
@@ -228,8 +228,9 @@ public static class PptxPdfExporter {
             for (int i = 0; i < pres.slides.Count; i = i + 1) {
                 Slide slide = pres.slides[i];
                 if (skipHidden && slide != null && slide.hidden) { continue; }
+                int dispNum = pres.SlideNumberAt(i);
                 canvas.AddPage(slideW, pageH);
-                string bmLabel = PptxPdfExporter.SlideBookmarkTitle(slide, i);
+                string bmLabel = PptxPdfExporter.SlideBookmarkTitle(slide, dispNum);
                 canvas.AddBookmark(bmLabel, canvas.PageCount() - 1, 0.0, 0);
                 PptSlideLayout layout = PptInherit.FindLayoutOfSlide(pres, slide);
                 PptSlideMaster master = PptInherit.FindMasterOfLayout(pres, layout);
@@ -239,10 +240,10 @@ public static class PptxPdfExporter {
                 PdfColor bg = PptxPdfExporter.ResolveSlideBgColor(slide, layout, master);
                 canvas.FillRect(0.0, 0.0, slideW, slideH, bg);
                 canvas.PushClip(0.0, 0.0, slideW, slideH);
-                PptxPdfExporter.RenderSlide(canvas, pres, slide, layout, master);
+                PptxPdfExporter.RenderSlide(canvas, pres, slide, layout, master, dispNum);
                 canvas.PopClip();
                 if (includeNotes) {
-                    PptxPdfExporter.RenderNotesBand(canvas, i, slideW, slideH, notesBandH, slide != null ? slide.notesText : "");
+                    PptxPdfExporter.RenderNotesBand(canvas, dispNum, slideW, slideH, notesBandH, slide != null ? slide.notesText : "");
                 }
             }
         }
@@ -253,12 +254,12 @@ public static class PptxPdfExporter {
         return data;
     }
 
-    static void RenderNotesBand(PdfCanvas canvas, int slideIdx, double slideW, double slideH, double bandH, string notesText) {
+    static void RenderNotesBand(PdfCanvas canvas, int slideNum, double slideW, double slideH, double bandH, string notesText) {
         canvas.FillRect(0.0, slideH, slideW, bandH, PdfColor.FromRgb(248, 250, 252));
         canvas.DrawLine(0.0, slideH, slideW, slideH, PdfColor.FromRgb(203, 213, 225), 1.0, false);
         double padX = 28.0;
         double hdrY = slideH + 22.0;
-        string hdr = "第 " + (slideIdx + 1).ToString() + " 页 · 演讲者备注";
+        string hdr = "第 " + slideNum.ToString() + " 页 · 演讲者备注";
         canvas.DrawTextRun(padX, hdrY, hdr, 11.0, PdfColor.FromRgb(30, 41, 59), true, false, false, false);
         canvas.DrawLine(padX, slideH + 30.0, slideW - padX, slideH + 30.0, PdfColor.FromRgb(226, 232, 240), 0.7, false);
 
@@ -316,7 +317,7 @@ public static class PptxPdfExporter {
     }
 
     static void RenderSlide(PdfCanvas canvas, Presentation pres, Slide slide,
-        PptSlideLayout layout, PptSlideMaster master) {
+        PptSlideLayout layout, PptSlideMaster master, int slideNum) {
         PdfColor shapeStroke = PdfColor.FromRgb(46, 117, 182);
         PdfColor defaultInk = PdfColor.FromRgb(51, 51, 51);
         Dictionary<string, string> clrMap = PptInherit.EffectiveClrMap(pres, slide);
@@ -326,19 +327,19 @@ public static class PptxPdfExporter {
 
         bool showMasterShapes = (slide == null || slide.showMasterSp) && (layout == null || layout.showMasterSp);
         if (showMasterShapes && master != null && master.shapes != null) {
-            PptxPdfExporter.RenderShapeList(canvas, pres, slide, clrMap, master.shapes, true, shapeStroke, defaultInk);
+            PptxPdfExporter.RenderShapeList(canvas, pres, slide, clrMap, master.shapes, true, shapeStroke, defaultInk, slideNum);
         }
         if ((slide == null || slide.showMasterSp) && layout != null && layout.shapes != null) {
-            PptxPdfExporter.RenderShapeList(canvas, pres, slide, clrMap, layout.shapes, true, shapeStroke, defaultInk);
+            PptxPdfExporter.RenderShapeList(canvas, pres, slide, clrMap, layout.shapes, true, shapeStroke, defaultInk, slideNum);
         }
         if (slide != null && slide.shapes != null) {
-            PptxPdfExporter.RenderShapeList(canvas, pres, slide, clrMap, slide.shapes, false, shapeStroke, defaultInk);
+            PptxPdfExporter.RenderShapeList(canvas, pres, slide, clrMap, slide.shapes, false, shapeStroke, defaultInk, slideNum);
         }
     }
 
     static void RenderShapeList(PdfCanvas canvas, Presentation pres, Slide slide,
         Dictionary<string, string> clrMap,
-        List<PptShape> shapes, bool skipPlaceholders, PdfColor shapeStroke, PdfColor defaultInk) {
+        List<PptShape> shapes, bool skipPlaceholders, PdfColor shapeStroke, PdfColor defaultInk, int slideNum) {
         if (shapes == null || shapes.Count == 0) { return; }
 
         List<PptShape> renderList = new List<PptShape>();
@@ -374,7 +375,7 @@ public static class PptxPdfExporter {
 
             PptTable tbl = sp as PptTable;
             if (tbl != null) {
-                PptxPdfExporter.RenderTableOnPdf(canvas, tbl, x, y, w, h, shapeStroke, defaultInk);
+                PptxPdfExporter.RenderTableOnPdf(canvas, tbl, x, y, w, h, shapeStroke, defaultInk, slideNum);
                 continue;
             }
 
@@ -393,7 +394,7 @@ public static class PptxPdfExporter {
             PptxPdfExporter.RenderShapeGeometryOnPdf(canvas, pres, clrMap, sp, xf, x, y, w, h, shapeStroke);
             PptTextBody tb = PptInherit.ResolveEffectiveTextBody(pres, slide, sp);
             if (tb != null && tb.paras.Count > 0) {
-                PptxPdfExporter.RenderShapeTextBodyOnPdf(canvas, sp, tb, x, y, w, h, defaultInk);
+                PptxPdfExporter.RenderShapeTextBodyOnPdf(canvas, sp, tb, x, y, w, h, defaultInk, slideNum);
             }
         }
     }
@@ -522,9 +523,9 @@ public static class PptxPdfExporter {
     static void RenderVerticalTextBodyOnPdf(PdfCanvas canvas, PptTextBody tb, string vertMode,
         double x, double y, double w, double h,
         double padX, double padR, double padY, double padB, double boxW, double boxH,
-        double curScale, double lnRed, PdfColor shapeInk) {
+        double curScale, double lnRed, PdfColor shapeInk, int slideNum) {
         List<PptPdfParaLayout> vLayouts = new List<PptPdfParaLayout>();
-        double vTotalH = PptxPdfExporter.BuildBoxLayouts(tb, boxH, curScale, lnRed, vLayouts);
+        double vTotalH = PptxPdfExporter.BuildBoxLayouts(tb, boxH, curScale, lnRed, vLayouts, slideNum);
         bool vCanShrink = tb.autofitKind != 1
             && (tb.autofitKind == 2 || tb.bodyPrXml == null || tb.bodyPrXml.IndexOf("noAutofit") < 0);
         if (vCanShrink && boxW > 12.0) {
@@ -535,7 +536,7 @@ public static class PptxPdfExporter {
                 curScale = curScale * ratio;
                 if (curScale < 0.50) { curScale = 0.50; }
                 vLayouts.Clear();
-                vTotalH = PptxPdfExporter.BuildBoxLayouts(tb, boxH, curScale, lnRed, vLayouts);
+                vTotalH = PptxPdfExporter.BuildBoxLayouts(tb, boxH, curScale, lnRed, vLayouts, slideNum);
             }
         }
         double rotAngle = vertMode == "vert270" ? 90.0 : -90.0;
@@ -583,7 +584,7 @@ public static class PptxPdfExporter {
     }
 
     static void RenderShapeTextBodyOnPdf(PdfCanvas canvas, PptShape sp, PptTextBody tb,
-        double x, double y, double w, double h, PdfColor defaultInk) {
+        double x, double y, double w, double h, PdfColor defaultInk, int slideNum) {
         PdfColor shapeInk = defaultInk;
         if (!sp.resolvedTextColor.IsNone()) {
             shapeInk = PdfCanvas.ColorFromArgb(sp.resolvedTextColor, defaultInk);
@@ -612,7 +613,7 @@ public static class PptxPdfExporter {
         string vertMode = tb.vert != null ? tb.vert : "";
         if (vertMode == "vert" || vertMode == "vert270" || vertMode == "eaVert" || vertMode == "wordArtVert") {
             PptxPdfExporter.RenderVerticalTextBodyOnPdf(canvas, tb, vertMode, x, y, w, h,
-                padX, padR, padY, padB, boxW, boxH, curScale, lnRed, shapeInk);
+                padX, padR, padY, padB, boxW, boxH, curScale, lnRed, shapeInk, slideNum);
             return;
         }
 
@@ -643,7 +644,7 @@ public static class PptxPdfExporter {
         double bodyRotDeg = (!tb.upright && tb.rot != 0) ? ((double)tb.rot / 60000.0) : 0.0;
 
         List<PptPdfParaLayout> layouts = new List<PptPdfParaLayout>();
-        double totalH = PptxPdfExporter.BuildBoxLayouts(tb, layoutW, curScale, lnRed, layouts);
+        double totalH = PptxPdfExporter.BuildBoxLayouts(tb, layoutW, curScale, lnRed, layouts, slideNum);
         bool canShrink = !noWrap && tb.autofitKind != 1
             && (tb.autofitKind == 2 || tb.bodyPrXml == null || tb.bodyPrXml.IndexOf("noAutofit") < 0);
         double effLimitH = colCnt > 1 ? (boxH * (double)colCnt) : boxH;
@@ -655,7 +656,7 @@ public static class PptxPdfExporter {
                 curScale = curScale * ratio;
                 if (curScale < 0.50) { curScale = 0.50; }
                 layouts.Clear();
-                totalH = PptxPdfExporter.BuildBoxLayouts(tb, layoutW, curScale, lnRed, layouts);
+                totalH = PptxPdfExporter.BuildBoxLayouts(tb, layoutW, curScale, lnRed, layouts, slideNum);
             }
         }
 
@@ -836,7 +837,7 @@ public static class PptxPdfExporter {
     }
 
     static void RenderTableOnPdf(PdfCanvas canvas, PptTable tbl, double x, double y, double w, double h,
-        PdfColor defStroke, PdfColor defaultInk) {
+        PdfColor defStroke, PdfColor defaultInk, int slideNum) {
         int rCnt = tbl.RowCount();
         int cCnt = tbl.ColCount();
         if (rCnt <= 0 || cCnt <= 0 || (long)rCnt * (long)cCnt > 200000L) {
@@ -983,7 +984,7 @@ public static class PptxPdfExporter {
                             autoNumCounter = 0;
                             autoNumLvl = 0 - 1;
                         }
-                        PptPdfParaLayout pl = PptxPdfExporter.LayoutPara(p, layoutSpan, bp, defPt);
+                        PptPdfParaLayout pl = PptxPdfExporter.LayoutPara(p, layoutSpan, bp, defPt, slideNum);
                         int percent = p.paraFormat.lnSpcPct;
                         double fixedStep = p.paraFormat.lnSpcPts / 100.0;
                         pl.lineAdv = PptTableLineMetrics.LineStep(pl.fontPt, percent, fixedStep);
@@ -1515,7 +1516,7 @@ public static class PptxPdfExporter {
         return 0.0;
     }
 
-    static double BuildBoxLayouts(PptTextBody tb, double boxW, double fontScale, double lnSpcReduction, List<PptPdfParaLayout> outList) {
+    static double BuildBoxLayouts(PptTextBody tb, double boxW, double fontScale, double lnSpcReduction, List<PptPdfParaLayout> outList, int slideNum) {
         double totalH = 0.0;
         int autoNumCounter = 0;
         int autoNumLvl = 0 - 1;
@@ -1541,7 +1542,7 @@ public static class PptxPdfExporter {
                 autoNumCounter = 0;
                 autoNumLvl = 0 - 1;
             }
-            PptPdfParaLayout pl = PptxPdfExporter.LayoutParaScaled(p, boxW, bp, 18.0, fontScale, lnSpcReduction);
+            PptPdfParaLayout pl = PptxPdfExporter.LayoutParaScaled(p, boxW, bp, 18.0, fontScale, lnSpcReduction, slideNum);
             outList.Add(pl);
             int lc = pl.lines.Count > 0 ? pl.lines.Count : 1;
             totalH = totalH + lc * pl.lineAdv;
@@ -1553,8 +1554,8 @@ public static class PptxPdfExporter {
         return totalH;
     }
 
-    static PptPdfParaLayout LayoutPara(PptParagraph p, double boxW, string bulletPrefix, double defaultPt) {
-        return PptxPdfExporter.LayoutParaScaled(p, boxW, bulletPrefix, defaultPt, 1.0, 0.0);
+    static PptPdfParaLayout LayoutPara(PptParagraph p, double boxW, string bulletPrefix, double defaultPt, int slideNum) {
+        return PptxPdfExporter.LayoutParaScaled(p, boxW, bulletPrefix, defaultPt, 1.0, 0.0, slideNum);
     }
 
     static string ApplyAsciiCaps(string s) {
@@ -1574,7 +1575,7 @@ public static class PptxPdfExporter {
         return changed ? buf.ToStr(0, n) : s;
     }
 
-    static PptPdfParaLayout LayoutParaScaled(PptParagraph p, double boxW, string bulletPrefix, double defaultPt, double fontScale, double lnSpcReduction) {
+    static PptPdfParaLayout LayoutParaScaled(PptParagraph p, double boxW, string bulletPrefix, double defaultPt, double fontScale, double lnSpcReduction, int slideNum) {
         StringBuilder sb = new StringBuilder();
         List<PptPdfRunSpan> spans = new List<PptPdfRunSpan>();
         double maxPt = 0.0;
@@ -1591,7 +1592,8 @@ public static class PptxPdfExporter {
                 double pt = r.runFormat.sz / 100.0;
                 if (pt > maxPt) { maxPt = pt; }
             }
-            if (!domSet && !r.isBr && r.text != null && r.text != "") {
+            string evalRt = r.isBr ? "" : r.EvalText(slideNum);
+            if (!domSet && !r.isBr && evalRt != "") {
                 domSet = true;
                 domBold = r.runFormat.bold == PptTriState.On;
                 domItalic = r.runFormat.italic == PptTriState.On;
@@ -1602,8 +1604,8 @@ public static class PptxPdfExporter {
                 sb.Append("\n");
                 spans.Add(new PptPdfRunSpan(bytePos, bytePos + 1, r.runFormat));
                 bytePos = bytePos + 1;
-            } else if (r.text != null && r.text != "") {
-                string rt = r.text;
+            } else if (evalRt != "") {
+                string rt = evalRt;
                 if (r.runFormat != null && (r.runFormat.cap == "all" || r.runFormat.cap == "small")) {
                     rt = PptxPdfExporter.ApplyAsciiCaps(rt);
                 }
@@ -1851,8 +1853,8 @@ public static class PptxPdfExporter {
         return sb.ToString().Trim();
     }
 
-    static string SlideBookmarkTitle(Slide slide, int slideIdx) {
-        string prefix = "幻灯片 " + (slideIdx + 1).ToString();
+    static string SlideBookmarkTitle(Slide slide, int slideNum) {
+        string prefix = "幻灯片 " + slideNum.ToString();
         if (slide == null || slide.shapes == null) { return prefix; }
         string t = PptxPdfExporter.FindFirstTitleInShapes(slide.shapes, true, 0);
         if (t == "") {
