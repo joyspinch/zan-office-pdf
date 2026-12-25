@@ -267,12 +267,14 @@ public static class PptxPdfExporter {
 
     public static int NormalizeHandoutPerPage(int slidesPerPage) {
         if (slidesPerPage <= 1) { return 1; }
-        if (slidesPerPage <= 2) { return 2; }
+        if (slidesPerPage == 2) { return 2; }
+        if (slidesPerPage == 3) { return 3; }
         if (slidesPerPage <= 4) { return 4; }
-        return 6;
+        if (slidesPerPage <= 6) { return 6; }
+        return 9;
     }
 
-    // 商业级讲义多图矢量 PDF 导出（每页 2 / 4 / 6 张幻灯片，A4 竖向，保持幻灯片原始纵横比与矢量清晰度）。
+    // 商业级讲义多图矢量 PDF 导出（每页 2 / 3含笔记线 / 4 / 6 / 9 张幻灯片，A4 竖向，保持幻灯片原始纵横比与矢量清晰度）。
     public static byte[] ExportToBytesHandout(Presentation pres, int slidesPerPage, bool includeHidden, int fromPage1, int toPage1, out PdfExportResult result) {
         return PptxPdfExporter.ExportToBytesHandoutColor(pres, slidesPerPage, includeHidden, 0, fromPage1, toPage1, out result);
     }
@@ -294,13 +296,19 @@ public static class PptxPdfExporter {
         double marginX = 36.0;
         double marginTop = 44.0;
         double marginBot = 36.0;
-        double gapX = 18.0;
-        double gapY = 22.0;
+        double gapX = perPage == 9 ? 12.0 : 18.0;
+        double gapY = perPage == 9 ? 14.0 : 22.0;
         double labelH = 14.0;
 
-        int cols = perPage == 2 ? 1 : 2;
-        int rows = perPage == 6 ? 3 : 2;
-        double cellW = (pageW - marginX * 2.0 - gapX * (double)(cols - 1)) / (double)cols;
+        bool isThreeNotes = perPage == 3;
+        int cols = isThreeNotes ? 1 : (perPage == 2 ? 1 : (perPage == 9 ? 3 : 2));
+        int rows = isThreeNotes ? 3 : (perPage == 6 || perPage == 9 ? 3 : 2);
+        double availW = pageW - marginX * 2.0;
+        double cellW = isThreeNotes
+            ? ((availW - gapX) * 0.46)
+            : ((availW - gapX * (double)(cols - 1)) / (double)cols);
+        double notesX = marginX + cellW + gapX;
+        double notesEndX = pageW - marginX;
         double cellH = (pageH - marginTop - marginBot - gapY * (double)(rows - 1)) / (double)rows;
         double slotBoxH = cellH - labelH;
         if (slotBoxH < 24.0) { slotBoxH = 24.0; }
@@ -330,7 +338,9 @@ public static class PptxPdfExporter {
             canvas.AddPage(pageW, pageH);
             canvas.FillRect(0.0, 0.0, pageW, pageH, PdfColor.White);
 
-            string hdr = "演示讲义（每页 " + perPage.ToString() + " 张）";
+            string hdr = isThreeNotes
+                ? "演示讲义（每页 3 张·含笔记线）"
+                : ("演示讲义（每页 " + perPage.ToString() + " 张）");
             canvas.DrawTextRun(marginX, 24.0, hdr, 9.5, PdfColor.FromRgb(71, 85, 105), true, false, false, false);
             canvas.DrawLine(marginX, 32.0, pageW - marginX, 32.0, PdfColor.FromRgb(226, 232, 240), 0.6, false);
 
@@ -377,6 +387,18 @@ public static class PptxPdfExporter {
                 canvas.StrokeRect(drawX, drawY, drawW, drawH, PdfColor.FromRgb(148, 163, 184), 0.75, false);
                 string numLbl = "第 " + dispNum.ToString() + " 页";
                 canvas.DrawTextRun(drawX + 2.0, drawY + drawH + 11.0, numLbl, 8.5, PdfColor.FromRgb(100, 116, 139), false, false, false, false);
+
+                if (isThreeNotes && notesEndX > notesX + 24.0) {
+                    int ruleCount = 6;
+                    double lineTop = drawY + 14.0;
+                    double lineBot = drawY + drawH - 4.0;
+                    double stepY = ruleCount > 1 ? ((lineBot - lineTop) / (double)(ruleCount - 1)) : 0.0;
+                    PdfColor ruleCol = PdfColor.FromRgb(186, 198, 212);
+                    for (int li = 0; li < ruleCount; li = li + 1) {
+                        double ly = lineTop + (double)li * stepY;
+                        canvas.DrawLine(notesX, ly, notesEndX, ly, ruleCol, 0.65, false);
+                    }
+                }
             }
 
             string ftr = "第 " + (hp + 1).ToString() + " / " + totalHandoutPages.ToString() + " 页";
