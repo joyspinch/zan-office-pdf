@@ -113,7 +113,10 @@ public static partial class DocxPdfExporter {
 
         Dictionary<int, string> tocPageOverrides = new Dictionary<int, string>();
         int knownTotalPages = 1;
-        if (hasToc || hasBodyNumPages) {
+        string vAlign = (ps != null && ps.vAlign != null) ? ps.vAlign : "";
+        bool hasVAlign = vAlign == "center" || vAlign == "bottom";
+        List<double> vShifts = new List<double>();
+        if (hasToc || hasBodyNumPages || hasVAlign) {
             PdfCanvas pass1 = new PdfCanvas();
             pass1.AddPage(pageW, pageH);
             Dictionary<int, int> paraPages = new Dictionary<int, int>();
@@ -124,6 +127,9 @@ public static partial class DocxPdfExporter {
             DocxPdfExporter.RenderDocumentBody(pass1, doc, fn1, lc1, flow1, paraPages, tocPageOverrides, 1, dateStr, timeStr);
             DocxPdfExporter.RenderEndnotes(pass1, doc, fn1, flow1);
             knownTotalPages = pass1.PageCount();
+            if (hasVAlign) {
+                vShifts = DocPdfFlowState.ComputeVerticalShifts(flow1, vAlign);
+            }
             if (hasToc) {
                 List<DocTocEntry> entries = doc.BuildTocEntries();
                 int entryIdx = 0;
@@ -149,6 +155,7 @@ public static partial class DocxPdfExporter {
         canvas.AddPage(pageW, pageH);
         DocPdfFlowState flow = new DocPdfFlowState(pageW, pageH, mLeft, mTop, contentW, contentBottom,
             colCount, colW, colGap, colSep);
+        if (vShifts.Count > 0) { flow.SetPageTopShifts(vShifts); }
         flow.SetPageBackground(doc.pageBgColor);
         flow.FillCurrentPageBackground(canvas);
         Dictionary<int, int[]> listCounters = new Dictionary<int, int[]>();

@@ -2213,6 +2213,11 @@ public static class XlsxPdfExporter {
             return cell.flag ? "TRUE" : "FALSE";
         }
         if (cell.kind == CellValueKind.Error) {
+            if (sh != null) {
+                if (sh.printErrors == 1) { return ""; }
+                if (sh.printErrors == 2) { return "--"; }
+                if (sh.printErrors == 3) { return "#N/A"; }
+            }
             return CellErrorText.Display(cell.err);
         }
         int sid = effStyleId > 0 ? effStyleId : cell.styleId;
@@ -2223,7 +2228,14 @@ public static class XlsxPdfExporter {
             }
         }
         double v = cell.number;
-        if (v != v) { return "#NUM!"; }
+        if (v != v) {
+            if (sh != null) {
+                if (sh.printErrors == 1) { return ""; }
+                if (sh.printErrors == 2) { return "--"; }
+                if (sh.printErrors == 3) { return "#N/A"; }
+            }
+            return "#NUM!";
+        }
         if (v >= 9.2e18 || v <= -9.2e18) { return v.ToString(); }
         if (v == (long)v && v > -1.0e15 && v < 1.0e15) {
             return ((long)v).ToString();

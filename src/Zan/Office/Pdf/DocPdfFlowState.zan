@@ -371,6 +371,7 @@ class DocPdfFlowState {
     public int activeBandIdx;
     public bool hasPageBg;
     public PdfColor pageBgColor;
+    public List<double> pageTopShifts;
 
     public DocPdfFlowState(double pw, double ph, double ml, double mt, double cw, double cb,
         int cols, double colw, double gap, bool sep) {
@@ -415,6 +416,7 @@ class DocPdfFlowState {
         this.activeBandIdx = 0 - 1;
         this.hasPageBg = false;
         this.pageBgColor = PdfColor.White;
+        this.pageTopShifts = new List<double>();
         this.pageMaxCol.Add(0);
         this.pageMaxY.Add(mt);
         this.pageWList.Add(pw);
@@ -536,11 +538,47 @@ class DocPdfFlowState {
         }
     }
 
+    public double PageTopShiftAt(int pIdx) {
+        if (this.pageTopShifts == null || pIdx < 0 || pIdx >= this.pageTopShifts.Count) { return 0.0; }
+        double s = this.pageTopShifts[pIdx];
+        return s > 0.0 ? s : 0.0;
+    }
+
+    public void SetPageTopShifts(List<double> shifts) {
+        this.pageTopShifts = shifts != null ? shifts : new List<double>();
+        double start0 = this.mTop + this.PageTopShiftAt(0);
+        this.curY = start0;
+        this.curColTopY = start0;
+    }
+
+    public static List<double> ComputeVerticalShifts(DocPdfFlowState pass1, string vAlign) {
+        List<double> shifts = new List<double>();
+        if (pass1 == null || (vAlign != "center" && vAlign != "bottom")) { return shifts; }
+        if (pass1.pageMaxY.Count > 0) {
+            pass1.RecordUsage(pass1.pageMaxY.Count - 1, pass1.curY);
+        }
+        for (int p = 0; p < pass1.pageMaxY.Count; p = p + 1) {
+            double mt = pass1.MTopAt(p);
+            double cb = pass1.ContentBottomAt(p);
+            double used = pass1.pageMaxY[p] - mt;
+            double avail = cb - mt;
+            double sh = 0.0;
+            if (used > 0.5 && avail > used + 0.5) {
+                sh = vAlign == "bottom" ? (avail - used) : ((avail - used) * 0.5);
+            }
+            shifts.Add(sh);
+        }
+        return shifts;
+    }
+
     public void AdvanceColumnOrPage(PdfCanvas canvas, DocPdfFootnoteTracker fnTracker) {
         if (this.curCol + 1 < this.colCount) {
             this.curCol = this.curCol + 1;
             this.curY = this.curColTopY;
             return;
+        }
+        if (canvas != null && canvas.PageCount() > 0) {
+            this.RecordUsage(canvas.PageCount() - 1, this.curY);
         }
         canvas.AddPage(this.pageW, this.pageH);
         this.FillCurrentPageBackground(canvas);
@@ -548,19 +586,24 @@ class DocPdfFlowState {
         if (fnTracker != null) { fnTracker.EnsurePageSlot(pIdx); }
         this.EnsurePage(pIdx);
         this.curCol = 0;
-        this.curY = this.mTop;
-        this.StartBand(pIdx, this.mTop);
+        double nextTop = this.mTop + this.PageTopShiftAt(pIdx);
+        this.curY = nextTop;
+        this.StartBand(pIdx, nextTop);
     }
 
     public void BreakPage(PdfCanvas canvas, DocPdfFootnoteTracker fnTracker) {
+        if (canvas != null && canvas.PageCount() > 0) {
+            this.RecordUsage(canvas.PageCount() - 1, this.curY);
+        }
         canvas.AddPage(this.pageW, this.pageH);
         this.FillCurrentPageBackground(canvas);
         int pIdx = canvas.PageCount() - 1;
         if (fnTracker != null) { fnTracker.EnsurePageSlot(pIdx); }
         this.EnsurePage(pIdx);
         this.curCol = 0;
-        this.curY = this.mTop;
-        this.StartBand(pIdx, this.mTop);
+        double nextTop = this.mTop + this.PageTopShiftAt(pIdx);
+        this.curY = nextTop;
+        this.StartBand(pIdx, nextTop);
     }
 
     public void ApplySection(DocPageSetup ps) {
