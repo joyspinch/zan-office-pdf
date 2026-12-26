@@ -2110,12 +2110,13 @@ public static partial class DocxPdfExporter {
         if (pf.keepNext == DocTriState.On) { st.keepWithNext = true; }
         if (pf.widowControl == DocTriState.On) { st.widowControl = true; }
         if (pf.tabStopsTwips != null && pf.tabStopsTwips.Count > 0) {
-            st.tabStops = new List<double>();
+            List<double> stops = new List<double>();
             for (int ti = 0; ti < pf.tabStopsTwips.Count; ti = ti + 1) {
                 string ta = pf.TabStopAlignAt(ti);
                 if (ta == "clear" || ta == "bar") { continue; }
-                st.tabStops.Add(Units.PointsFromTwips(pf.tabStopsTwips[ti]));
+                stops.Add(Units.PointsFromTwips(pf.tabStopsTwips[ti]));
             }
+            st.tabStops = stops;
         }
         return st;
     }
