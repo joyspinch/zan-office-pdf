@@ -7,8 +7,8 @@ namespace Zan.Office.Pdf;
 // 在安装了原生 Calibri / Cambria / 微软雅黑 / 宋体 / 等线 的 Windows 上 IsNativeMatch 返回 true，
 // 直接沿用原生 TTF 表，零行为变更。
 public static class PdfCanonicalMetrics {
-    private static int[] calibriRegAscii = null;
-    private static int[] calibriBoldAscii = null;
+    private static int[] calibriRegAscii = new int[0];
+    private static int[] calibriBoldAscii = new int[0];
 
     static int[] BuildCalibriRegAscii() {
         // Windows Calibri Regular (calibri.ttf, UPM = 2048) ASCII 32..126 前进宽。
@@ -81,21 +81,21 @@ public static class PdfCanonicalMetrics {
     }
 
     static int[] CalibriRegTable() {
-        if (PdfCanonicalMetrics.calibriRegAscii == null) {
+        if (PdfCanonicalMetrics.calibriRegAscii.Length == 0) {
             PdfCanonicalMetrics.calibriRegAscii = PdfCanonicalMetrics.BuildCalibriRegAscii();
         }
         return PdfCanonicalMetrics.calibriRegAscii;
     }
 
     static int[] CalibriBoldTable() {
-        if (PdfCanonicalMetrics.calibriBoldAscii == null) {
+        if (PdfCanonicalMetrics.calibriBoldAscii.Length == 0) {
             PdfCanonicalMetrics.calibriBoldAscii = PdfCanonicalMetrics.BuildCalibriBoldAscii();
         }
         return PdfCanonicalMetrics.calibriBoldAscii;
     }
 
     // 判断已加载的 TTF 是否与请求的归一化字体族原生匹配。
-    public static bool IsNativeMatch(string normFam, PdfTtfFontData font) {
+    public static bool IsNativeMatch(string normFam, PdfTtfFontData? font) {
         if (normFam == null || normFam == "" || font == null) { return false; }
         string ps = font.psName == null ? "" : font.psName.ToLower();
         string path = font.filePath == null ? "" : font.filePath.ToLower();
@@ -152,7 +152,7 @@ public static class PdfCanonicalMetrics {
     }
 
     // 跨平台垂直度量（em 口径）：仅在回退到非原生字体时返回 true，保证行高与分页与 Windows Office 对齐。
-    public static bool TryVerticalMetrics(string rawFamily, PdfTtfFontData resolved, bool eastAsia,
+    public static bool TryVerticalMetrics(string rawFamily, PdfTtfFontData? resolved, bool eastAsia,
         out double ascEm, out double descEm) {
         ascEm = 0.0;
         descEm = 0.0;
@@ -190,7 +190,7 @@ public static class PdfCanonicalMetrics {
     }
 
     // 跨平台 ASCII 前进宽（em 口径）：仅当请求 Calibri 且回退到非原生字体时生效。
-    public static bool TryAsciiAdvanceEm(string rawFamily, PdfTtfFontData resolved, int codePoint, bool bold,
+    public static bool TryAsciiAdvanceEm(string rawFamily, PdfTtfFontData? resolved, int codePoint, bool bold,
         out double advanceEm) {
         advanceEm = 0.0;
         if (codePoint < 32 || codePoint > 126) { return false; }
@@ -203,7 +203,7 @@ public static class PdfCanonicalMetrics {
     }
 
     // 跨平台西文字距调整（em 口径）：仅当请求 Calibri 且回退到非原生字体时生效。
-    public static bool TryKernEm(string rawFamily, PdfTtfFontData resolved, int leftCp, int rightCp,
+    public static bool TryKernEm(string rawFamily, PdfTtfFontData? resolved, int leftCp, int rightCp,
         bool bold, bool italic, out double kernEm) {
         kernEm = 0.0;
         if (leftCp < 32 || leftCp > 126 || rightCp < 32 || rightCp > 126) { return false; }

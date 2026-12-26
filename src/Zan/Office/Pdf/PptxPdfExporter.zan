@@ -42,8 +42,8 @@ class PptPdfParaLayout {
     public string bulletFont;
     public string algn;
     public double tabAdvance;
-    public List<double> tabStops;
-    public List<string> tabAligns;
+    public List<double>? tabStops;
+    public List<string>? tabAligns;
 
     public PptPdfParaLayout(string text, double fontPt, double lineAdv) {
         this.text = text;
@@ -148,7 +148,8 @@ public static class PptxPdfExporter {
                 if (gt2 != "") { return gt2; }
             }
             if (requirePlaceholder) {
-                if (sp.ph == null || (sp.ph.type != "title" && sp.ph.type != "ctrTitle")) { continue; }
+                PptPhRef? ph = sp.ph;
+                if (ph == null || (ph.type != "title" && ph.type != "ctrTitle")) { continue; }
             }
             string t = PptxPdfExporter.ExtractShapeText(sp);
             if (t != "") { return t; }
@@ -250,8 +251,8 @@ public static class PptxPdfExporter {
                 canvas.AddPage(slideW, pageH);
                 string bmLabel = PptxPdfExporter.SlideBookmarkTitle(slide, dispNum);
                 canvas.AddBookmark(bmLabel, canvas.PageCount() - 1, 0.0, 0);
-                PptSlideLayout layout = PptInherit.FindLayoutOfSlide(pres, slide);
-                PptSlideMaster master = PptInherit.FindMasterOfLayout(pres, layout);
+                PptSlideLayout? layout = PptInherit.FindLayoutOfSlide(pres, slide);
+                PptSlideMaster? master = PptInherit.FindMasterOfLayout(pres, layout);
                 if (master == null && pres.masters != null && pres.masters.Count > 0) {
                     master = pres.masters[0];
                 }
@@ -382,8 +383,8 @@ public static class PptxPdfExporter {
                 double drawX = boxX + (cellW - drawW) * 0.5;
                 double drawY = boxY + (slotBoxH - drawH) * 0.5;
 
-                PptSlideLayout layout = PptInherit.FindLayoutOfSlide(pres, slide);
-                PptSlideMaster master = PptInherit.FindMasterOfLayout(pres, layout);
+                PptSlideLayout? layout = PptInherit.FindLayoutOfSlide(pres, slide);
+                PptSlideMaster? master = PptInherit.FindMasterOfLayout(pres, layout);
                 if (master == null && pres.masters != null && pres.masters.Count > 0) {
                     master = pres.masters[0];
                 }
@@ -461,7 +462,7 @@ public static class PptxPdfExporter {
         }
     }
 
-    static PdfColor ResolveSlideBgColor(Slide slide, PptSlideLayout layout, PptSlideMaster master) {
+    static PdfColor ResolveSlideBgColor(Slide slide, PptSlideLayout? layout, PptSlideMaster? master) {
         if (slide != null && !slide.bgColor.IsNone()) {
             return PdfCanvas.ColorFromArgb(slide.bgColor, PdfColor.White);
         }
@@ -488,10 +489,10 @@ public static class PptxPdfExporter {
     }
 
     static void RenderSlide(PdfCanvas canvas, Presentation pres, Slide slide,
-        PptSlideLayout layout, PptSlideMaster master, int slideNum) {
+        PptSlideLayout? layout, PptSlideMaster? master, int slideNum) {
         PdfColor shapeStroke = PdfColor.FromRgb(46, 117, 182);
         PdfColor defaultInk = PdfColor.FromRgb(51, 51, 51);
-        Dictionary<string, string> clrMap = PptInherit.EffectiveClrMap(pres, slide);
+        Dictionary<string, string>? clrMap = PptInherit.EffectiveClrMap(pres, slide);
         if (clrMap == null && master != null && master.clrMap != null && master.clrMap.Count > 0) {
             clrMap = master.clrMap;
         }
@@ -542,7 +543,7 @@ public static class PptxPdfExporter {
     }
 
     static void RenderShapeList(PdfCanvas canvas, Presentation pres, Slide slide,
-        Dictionary<string, string> clrMap,
+        Dictionary<string, string>? clrMap,
         List<PptShape> shapes, bool skipPlaceholders, PdfColor shapeStroke, PdfColor defaultInk, int slideNum) {
         if (shapes == null || shapes.Count == 0) { return; }
 
@@ -567,7 +568,7 @@ public static class PptxPdfExporter {
         for (int i = 0; i < renderList.Count; i = i + 1) {
             PptShape sp = renderList[i];
             if (sp == null) { continue; }
-            PptXfrm xf = PptInherit.EffectiveXfrm(pres, slide, sp);
+            PptXfrm? xf = PptInherit.EffectiveXfrm(pres, slide, sp);
             if (xf == null || (xf.cx <= 0 && xf.cy <= 0)) { continue; }
             bool isLineLike = sp.isConnector || sp.prstGeom == "line" || sp.prstGeom == "straightConnector1"
                 || sp.prstGeom.StartsWith("bentConnector") || sp.prstGeom.StartsWith("curvedConnector");
@@ -605,7 +606,7 @@ public static class PptxPdfExporter {
             }
 
             PptxPdfExporter.RenderShapeGeometryOnPdf(canvas, pres, clrMap, sp, xf, x, y, w, h, shapeStroke);
-            PptTextBody tb = PptInherit.ResolveEffectiveTextBody(pres, slide, sp);
+            PptTextBody? tb = PptInherit.ResolveEffectiveTextBody(pres, slide, sp);
             if (tb != null && tb.paras.Count > 0) {
                 PptxPdfExporter.RenderShapeTextBodyOnPdf(canvas, sp, tb, x, y, w, h, defaultInk, slideNum);
             }
@@ -617,7 +618,7 @@ public static class PptxPdfExporter {
         }
     }
 
-    static void RenderPictureOnPdf(PdfCanvas canvas, Presentation pres, Dictionary<string, string> clrMap,
+    static void RenderPictureOnPdf(PdfCanvas canvas, Presentation pres, Dictionary<string, string>? clrMap,
         PptPicture pic, PptXfrm xf, double x, double y, double w, double h, PdfColor shapeStroke) {
         PptPdfShapeVisual picVis = PptxPdfExporter.ParseVisual(pres, clrMap, pic, xf, shapeStroke);
         // 图片默认无描边，仅当显式声明线条颜色时绘制边框。
@@ -630,7 +631,7 @@ public static class PptxPdfExporter {
             canvas.FillRect(x + sdx, y + sdy, w, h, picVis.shadowColor);
             canvas.PopAlpha();
         }
-        PptImage img = null;
+        PptImage? img = null;
         if (pic.imagePath != null && pic.imagePath.Length > 0) {
             img = pres.FindImage(pic.imagePath);
             if (img == null && pic.imagePath.StartsWith("/")) {
@@ -673,7 +674,7 @@ public static class PptxPdfExporter {
         }
     }
 
-    static void RenderShapeGeometryOnPdf(PdfCanvas canvas, Presentation pres, Dictionary<string, string> clrMap,
+    static void RenderShapeGeometryOnPdf(PdfCanvas canvas, Presentation pres, Dictionary<string, string>? clrMap,
         PptShape sp, PptXfrm xf, double x, double y, double w, double h, PdfColor shapeStroke) {
         PptPdfShapeVisual vis = PptxPdfExporter.ParseVisual(pres, clrMap, sp, xf, shapeStroke);
         string geom = sp.prstGeom == null ? "" : sp.prstGeom;
@@ -691,6 +692,7 @@ public static class PptxPdfExporter {
             }
             canvas.PopAlpha();
         }
+        List<PptCustomPath>? customPaths = sp.customPaths;
         if (sp.isConnector || geom == "line" || geom == "straightConnector1"
             || geom.StartsWith("bentConnector") || geom.StartsWith("curvedConnector")) {
             if (vis.hasLine) {
@@ -710,8 +712,8 @@ public static class PptxPdfExporter {
                     }
                 }
             }
-        } else if (sp.customPaths != null && sp.customPaths.Count > 0) {
-            PptxPdfExporter.RenderCustomPaths(canvas, sp.customPaths, x, y, w, h, vis);
+        } else if (customPaths != null && customPaths.Count > 0) {
+            PptxPdfExporter.RenderCustomPaths(canvas, customPaths, x, y, w, h, vis);
         } else if (geom == "ellipse") {
             if (vis.hasFill) { canvas.FillEllipse(x, y, w, h, vis.fillColor); }
             if (vis.hasLine) { canvas.StrokeEllipse(x, y, w, h, vis.lineColor, vis.lineWidth); }
@@ -1450,7 +1452,7 @@ public static class PptxPdfExporter {
             return;
         }
 
-        double[][] stackedCum = null;
+        double[][] stackedCum = new double[0][];
         double maxV = 0.0;
         double minV = 0.0;
         double secMaxV = 0.0;
@@ -1461,7 +1463,7 @@ public static class PptxPdfExporter {
         if (stackedArea) {
             stackedCum = new double[serList.Count][];
             double[] runSum = new double[cnt];
-            double[] totAbs = pctArea ? new double[cnt] : null;
+            double[] totAbs = pctArea ? new double[cnt] : new double[0];
             if (pctArea) {
                 for (int si = 0; si < serList.Count; si = si + 1) {
                     if (serList[si] == null || serList[si].values == null) { continue; }
@@ -1708,7 +1710,7 @@ public static class PptxPdfExporter {
             }
         } else if (ch.chartKind == PptChartKind.Area) {
             canvas.PushClip(px, py, pw, ph);
-            if (stackedArea && stackedCum != null) {
+            if (stackedArea && stackedCum.Length > 0) {
                 for (int si = 0; si < serList.Count; si = si + 1) {
                     if (serList[si] == null) { continue; }
                     double[] pxs = new double[cnt * 2];
@@ -2275,13 +2277,14 @@ public static class PptxPdfExporter {
             tabAdvPt = Units.PointsFromEmu(p.paraFormat.defTabSz);
             if (tabAdvPt > 0.0) { st.tabAdvance = tabAdvPt; }
         }
-        List<double> tabStopsPt = null;
-        List<string> tabAlignsPdf = null;
-        if (p.paraFormat.tabPosEmu != null && p.paraFormat.tabPosEmu.Count > 0) {
+        List<double>? tabStopsPt = null;
+        List<string>? tabAlignsPdf = null;
+        List<int>? tabPosEmu = p.paraFormat.tabPosEmu;
+        if (tabPosEmu != null && tabPosEmu.Count > 0) {
             tabStopsPt = new List<double>();
             tabAlignsPdf = new List<string>();
-            for (int ti = 0; ti < p.paraFormat.tabPosEmu.Count; ti = ti + 1) {
-                int tp = p.paraFormat.tabPosEmu[ti];
+            for (int ti = 0; ti < tabPosEmu.Count; ti = ti + 1) {
+                int tp = tabPosEmu[ti];
                 if (tp <= 0) { continue; }
                 tabStopsPt.Add(Units.PointsFromEmu(tp));
                 string ta = p.paraFormat.TabAlgnAt(ti);
@@ -2310,7 +2313,7 @@ public static class PptxPdfExporter {
         pl.tabAdvance = tabAdvPt;
         pl.tabStops = tabStopsPt;
         pl.tabAligns = tabAlignsPdf;
-        List<TextMetricSpan> mspans = null;
+        List<TextMetricSpan>? mspans = null;
         if (spans.Count > 1) {
             bool hasDiff = false;
             for (int si = 0; si < spans.Count; si = si + 1) {
@@ -2373,9 +2376,10 @@ public static class PptxPdfExporter {
         double curX = boxX + ln.startX;
         int lineStart = ln.byteStart;
         int lineEnd = ln.byteEnd;
-        bool hasCustomTabs = pl.tabStops != null && pl.tabStops.Count > 0;
+        List<double>? plTabStops = pl.tabStops;
+        bool hasCustomTabs = plTabStops != null && plTabStops.Count > 0;
         if (hasCustomTabs) {
-            canvas.SetActiveTabStopsEx(pl.tabStops, pl.tabAligns, null);
+            canvas.SetActiveTabStopsEx(plTabStops, pl.tabAligns, null);
         }
         for (int i = 0; i < pl.spans.Count; i = i + 1) {
             PptPdfRunSpan sp = pl.spans[i];
@@ -2446,10 +2450,11 @@ public static class PptxPdfExporter {
     }
 
     static string ExtractShapeText(PptShape sp) {
-        if (sp == null || sp.txBody == null || sp.txBody.paras == null) { return ""; }
+        PptTextBody? tb = sp != null ? sp.txBody : null;
+        if (tb == null || tb.paras == null) { return ""; }
         StringBuilder sb = new StringBuilder();
-        for (int pi = 0; pi < sp.txBody.paras.Count; pi = pi + 1) {
-            PptParagraph pp = sp.txBody.paras[pi];
+        for (int pi = 0; pi < tb.paras.Count; pi = pi + 1) {
+            PptParagraph pp = tb.paras[pi];
             if (pp == null || pp.runs == null) { continue; }
             if (sb.Length > 0) { sb.Append(" "); }
             for (int ri = 0; ri < pp.runs.Count; ri = ri + 1) {
@@ -2481,7 +2486,7 @@ public static class PptxPdfExporter {
         + " xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\""
         + " xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">";
 
-    static PptPdfShapeVisual ParseVisual(Presentation pres, Dictionary<string, string> clrMap,
+    static PptPdfShapeVisual ParseVisual(Presentation pres, Dictionary<string, string>? clrMap,
         PptShape sp, PptXfrm xf, PdfColor defStroke) {
         PptPdfShapeVisual vis = new PptPdfShapeVisual(defStroke);
         if (xf != null && xf.attrs != null) {
@@ -2552,7 +2557,7 @@ public static class PptxPdfExporter {
         try {
             string wrapped = PptxPdfExporter.VisualWrapHead + sp.spPrExtra + "</root>";
             XmlDocument doc = XmlDocument.Parse(wrapped);
-            XmlNode root = doc.RootElement();
+            XmlNode? root = doc.RootElement();
             if (root == null) { return vis; }
             List<XmlNode> kids = root.ElementChildren();
             for (int i = 0; i < kids.Count; i = i + 1) {
@@ -2569,7 +2574,7 @@ public static class PptxPdfExporter {
                         vis.fillColor = fc;
                     }
                 } else if (ln == "gradFill") {
-                    XmlNode gsLst = n.Element("gsLst");
+                    XmlNode? gsLst = n.Element("gsLst");
                     if (gsLst != null) {
                         List<XmlNode> gs = gsLst.Elements("gs");
                         if (gs.Count >= 1) {
@@ -2589,7 +2594,7 @@ public static class PptxPdfExporter {
                             }
                         }
                     }
-                    XmlNode lin = n.Element("lin");
+                    XmlNode? lin = n.Element("lin");
                     if (lin != null) {
                         int ang = 0;
                         if (PptxXml.TryParseInt(lin.AttrOr("ang", "5400000"), out ang)) {
@@ -2597,7 +2602,7 @@ public static class PptxPdfExporter {
                         }
                     }
                 } else if (ln == "effectLst") {
-                    XmlNode shdw = n.Element("outerShdw");
+                    XmlNode? shdw = n.Element("outerShdw");
                     if (shdw != null) {
                         vis.hasShadow = true;
                         int distE = 0;
@@ -2630,16 +2635,16 @@ public static class PptxPdfExporter {
                             vis.lineColor = lc;
                         }
                     }
-                    XmlNode pDash = n.Element("prstDash");
+                    XmlNode? pDash = n.Element("prstDash");
                     if (pDash != null) {
                         string dv = pDash.AttrOr("val", "");
                         vis.lineDashed = (dv != "" && dv != "solid");
                     }
-                    XmlNode hEnd = n.Element("headEnd");
+                    XmlNode? hEnd = n.Element("headEnd");
                     if (hEnd != null) {
                         vis.lineHeadEnd = hEnd.AttrOr("type", "");
                     }
-                    XmlNode tEnd = n.Element("tailEnd");
+                    XmlNode? tEnd = n.Element("tailEnd");
                     if (tEnd != null) {
                         vis.lineTailEnd = tEnd.AttrOr("type", "");
                     }
@@ -2651,7 +2656,7 @@ public static class PptxPdfExporter {
         return vis;
     }
 
-    static bool TryParseXmlColor(Presentation pres, Dictionary<string, string> clrMap, XmlNode parent, out PdfColor col) {
+    static bool TryParseXmlColor(Presentation pres, Dictionary<string, string>? clrMap, XmlNode? parent, out PdfColor col) {
         col = PdfColor.White;
         if (parent == null) { return false; }
         if (pres != null) {
@@ -2661,7 +2666,7 @@ public static class PptxPdfExporter {
                 return true;
             }
         }
-        XmlNode srgb = parent.Element("srgbClr");
+        XmlNode? srgb = parent.Element("srgbClr");
         if (srgb == null) { return false; }
         string val = srgb.AttrOr("val", "");
         if (val == null || val.Length < 6) { return false; }

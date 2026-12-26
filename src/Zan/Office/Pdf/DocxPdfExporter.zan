@@ -208,7 +208,7 @@ public static partial class DocxPdfExporter {
         return DocxPdfExporter.EvalDocMetaTokens(s, dateStr, timeStr, null);
     }
 
-    static string EvalDocMetaTokens(string s, string dateStr, string timeStr, DocDocument doc) {
+    static string EvalDocMetaTokens(string s, string dateStr, string timeStr, DocDocument? doc) {
         if (s == null || s.IndexOf("{") < 0) { return s; }
         string r = s;
         if (r.IndexOf("{DATE}") >= 0) { r = r.Replace("{DATE}", dateStr); }
@@ -226,7 +226,7 @@ public static partial class DocxPdfExporter {
         return DocxPdfExporter.EvalFieldTokensWithPage(s, pageNum, totalPages, dateStr, timeStr, null);
     }
 
-    static string EvalFieldTokensWithPage(string s, int pageNum, int totalPages, string dateStr, string timeStr, DocPageSetup page) {
+    static string EvalFieldTokensWithPage(string s, int pageNum, int totalPages, string dateStr, string timeStr, DocPageSetup? page) {
         if (s == null || s.IndexOf("{") < 0) { return s; }
         string pNum = (page != null && ((page.pgNumFmt != null && page.pgNumFmt.Length > 0) || page.pgNumStart >= 0))
             ? page.FormatPageNumber(pageNum - 1)
@@ -241,8 +241,8 @@ public static partial class DocxPdfExporter {
         return r;
     }
 
-    public static string EvalFieldTokensWithDoc(string s, int pageNum, int totalPages, string dateStr, string timeStr, DocDocument doc) {
-        DocPageSetup pg = doc != null ? doc.page : null;
+    public static string EvalFieldTokensWithDoc(string s, int pageNum, int totalPages, string dateStr, string timeStr, DocDocument? doc) {
+        DocPageSetup? pg = doc != null ? doc.page : null;
         string r = DocxPdfExporter.EvalFieldTokensWithPage(s, pageNum, totalPages, dateStr, timeStr, pg);
         return DocxPdfExporter.EvalDocMetaTokens(r, dateStr, timeStr, doc);
     }
@@ -267,7 +267,7 @@ public static partial class DocxPdfExporter {
     }
 
     static void RenderDocumentBody(PdfCanvas canvas, DocDocument doc, DocPdfFootnoteTracker fnTracker,
-        Dictionary<int, int[]> listCounters, DocPdfFlowState flow, Dictionary<int, int> paraPages,
+        Dictionary<int, int[]> listCounters, DocPdfFlowState flow, Dictionary<int, int>? paraPages,
         Dictionary<int, string> tocPageOverrides, int totalPages, string dateStr, string timeStr) {
         int paraIdx = 0;
         for (int bi = 0; bi < doc.blocks.Count; bi = bi + 1) {
@@ -308,7 +308,7 @@ public static partial class DocxPdfExporter {
         }
     }
 
-    static List<TextMetricSpan> BuildPdfMetricSpans(DocPdfParaSegment seg, double domPt, PdfFontMetrics domFm) {
+    static List<TextMetricSpan>? BuildPdfMetricSpans(DocPdfParaSegment seg, double domPt, PdfFontMetrics domFm) {
         if (seg == null || seg.spans == null || seg.spans.Count == 0) { return null; }
         bool hasDiff = false;
         for (int i = 0; i < seg.spans.Count; i = i + 1) {
@@ -342,7 +342,8 @@ public static partial class DocxPdfExporter {
         double startY, double endY, double domPt) {
         if (pf == null || endY <= startY + 0.5) { return; }
         bool hasShade = !pf.shading.IsNone();
-        bool hasBdr = pf.borders != null && pf.borders.AnySet();
+        DocBorderSet? pfBdr = pf.borders;
+        bool hasBdr = pfBdr != null && pfBdr.AnySet();
         if (!hasShade && !hasBdr) { return; }
         double padH = 5.0;
         double padV = 3.0;
@@ -360,8 +361,8 @@ public static partial class DocxPdfExporter {
         if (hasShade) {
             canvas.FillRect(bx, by, bw, bh, PdfCanvas.ColorFromArgb(pf.shading, PdfColor.White));
         }
-        if (hasBdr) {
-            DocBorderSet bs = pf.borders;
+        if (hasBdr && pfBdr != null) {
+            DocBorderSet bs = pfBdr;
             if (bs.top != null && bs.top.IsSet() && !bs.top.IsNone()) {
                 double lw = bs.top.sz > 0 ? (bs.top.sz / 8.0) : 0.75;
                 canvas.FillRect(bx, by, bw, lw, PdfCanvas.ColorFromArgb(bs.top.color, PdfColor.FromRgb(148, 163, 184)));
@@ -383,7 +384,7 @@ public static partial class DocxPdfExporter {
 
     static void RenderParagraph(PdfCanvas canvas, DocDocument doc, DocParagraph p,
         int blockIdx, int paraIdx, bool firstBlock, DocPdfFootnoteTracker fnTracker, Dictionary<int, int[]> listCounters,
-        DocPdfFlowState flow, Dictionary<int, int> paraPages,
+        DocPdfFlowState flow, Dictionary<int, int>? paraPages,
         Dictionary<int, string> tocPageOverrides, int totalPages, string dateStr, string timeStr) {
         DocParaFormat pf = DocStyles.EffectivePara(doc.styles, p.paraFormat.styleId, p.paraFormat);
         List<DocPdfParaSegment> segs = DocxPdfExporter.BuildSegments(doc, p, pf, dateStr, timeStr);
@@ -412,10 +413,10 @@ public static partial class DocxPdfExporter {
         if (pf.numId > 0) {
             int ilvl = pf.ilvl > 0 ? pf.ilvl : 0;
             if (ilvl > 8) { ilvl = 8; }
-            DocNumberingDef def = doc.FindNumbering(pf.numId);
+            DocNumberingDef? def = doc.FindNumbering(pf.numId);
             listMarker = DocNumberingDef.AdvanceAndFormat(listCounters, def, pf.numId, ilvl);
             if (pf.indLeft == 0 && pf.indLeftChars == 0) {
-                DocNumberingLevel nl = def != null ? def.GetLevel(ilvl) : null;
+                DocNumberingLevel? nl = def != null ? def.GetLevel(ilvl) : null;
                 double lvlInd = (nl != null && nl.indLeft > 0)
                     ? Units.PointsFromTwips(nl.indLeft)
                     : ((ilvl + 1) * 18.0);
@@ -450,7 +451,7 @@ public static partial class DocxPdfExporter {
         // 顺序先画背景图，再布置首张环绕图。纯文本段落只需检查一次 runs。
         bool hasForegroundImages = false;
         bool hasShapes = false;
-        DocRun wrapCandidate = null;
+        DocRun? wrapCandidate = null;
         for (int ri = 0; ri < p.runs.Count; ri++) {
             DocRun r = p.runs[ri];
             if (r.IsShape()) { hasShapes = true; }
@@ -466,10 +467,10 @@ public static partial class DocxPdfExporter {
         }
 
         // 2) 检查是否存在四周/紧密环绕图片（square / tight）。
-        DocRun wrapRun = null;
+        DocRun? wrapRun = null;
         double wrapW = 0.0; double wrapH = 0.0; double wrapX = 0.0; double wrapY = 0.0;
         bool wrapOnLeft = true;
-        DocImageAsset wrapAsset = null; bool wrapHasAsset = false;
+        DocImageAsset? wrapAsset = null; bool wrapHasAsset = false;
         if (wrapCandidate != null) {
             DocRun r = wrapCandidate;
             double maxWrapW = flow.colW * 0.62;
@@ -513,7 +514,7 @@ public static partial class DocxPdfExporter {
             DocWordLineMetrics lm = DocWordLineMetrics.FromSegment(seg, domPt);
             if (lm.ascent <= 0.0 && seg.spans.Count == 0 && doc != null) {
                 string pStyleId = pf != null ? pf.styleId : "";
-                DocRunFormat mark = pf != null ? pf.markRunFormat : null;
+                DocRunFormat? mark = pf != null ? pf.markRunFormat : null;
                 DocRunFormat baseRun = DocStyles.EffectiveRun(doc.styles, pStyleId, mark);
                 lm.Include(baseRun, " ", domPt);
             }
@@ -611,7 +612,7 @@ public static partial class DocxPdfExporter {
                 }
             }
 
-            List<TextMetricSpan> mspans = DocxPdfExporter.BuildPdfMetricSpans(seg, domPt, fm);
+            List<TextMetricSpan>? mspans = DocxPdfExporter.BuildPdfMetricSpans(seg, domPt, fm);
             List<LayoutLine> lines = mspans != null
                 ? TextLayoutEngine.LayoutParagraphSpans(seg.text, fm, mspans, st, flow.colW)
                 : TextLayoutEngine.LayoutParagraph(seg.text, fm, st, flow.colW);
@@ -646,7 +647,8 @@ public static partial class DocxPdfExporter {
                     pdfWidowPull = lines.Count - 2;
                 }
             }
-            bool hasParaDecor = !pf.shading.IsNone() || (pf.borders != null && pf.borders.AnySet());
+            DocBorderSet? pfBdrDecor = pf.borders;
+            bool hasParaDecor = !pf.shading.IsNone() || (pfBdrDecor != null && pfBdrDecor.AnySet());
             if (hasParaDecor && lines.Count > 0) {
                 double simY = flow.curY;
                 int simPage = canvas.PageCount() - 1;

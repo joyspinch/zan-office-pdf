@@ -19,14 +19,14 @@ class PdfImageObj {
     public string filter;
     public byte[] streamBytes;
     public string smaskFilter;
-    public byte[] smaskBytes;
+    public byte[]? smaskBytes;
     public int srcLen;
     public int srcHash;
-    public byte[] srcRef;
+    public byte[]? srcRef;
 
     public PdfImageObj(string name, int w, int h, string cs, int bpc,
-        string filter, byte[] streamBytes, string smaskFilter, byte[] smaskBytes,
-        int srcLen, int srcHash, byte[] srcRef) {
+        string filter, byte[] streamBytes, string smaskFilter, byte[]? smaskBytes,
+        int srcLen, int srcHash, byte[]? srcRef) {
         this.name = name;
         this.width = w;
         this.height = h;
@@ -96,20 +96,20 @@ public class PdfCanvas {
     private Dictionary<string, PdfTtfUsage> usageByKey;
     private List<PdfGStateObj> gStates;
     private List<PdfOutlineItem> outlines;
-    private List<double> activeTabStops;
-    private List<string> activeTabAligns;
-    private List<string> activeTabLeaders;
+    private List<double>? activeTabStops;
+    private List<string>? activeTabAligns;
+    private List<string>? activeTabLeaders;
 
     // 画布实例级零分配复用槽（线程/画布隔离）
     private int[] cpScratch;
-    private PdfTtfFontData lastUsageFont;
-    private PdfTtfUsage lastUsage;
-    private PdfTtfRunResolver cachedResolver;
+    private PdfTtfFontData? lastUsageFont;
+    private PdfTtfUsage? lastUsage;
+    private PdfTtfRunResolver? cachedResolver;
     private string cachedResLat;
     private string cachedResEa;
     private bool cachedResBold;
     private bool cachedResItalic;
-    private PdfFontMetrics cachedMetrics;
+    private PdfFontMetrics? cachedMetrics;
     private double cachedFmSize;
     private bool cachedFmBold;
     private string cachedFmLat;
@@ -124,7 +124,7 @@ public class PdfCanvas {
         this.keywords = "";
         this.colorMode = 0;
         this.pages = new List<PdfCanvasPage>();
-        this.current = null;
+        this.current = new PdfCanvasPage(0.0, 0.0);
         this.images = new List<PdfImageObj>();
         this.imageBuckets = new Dictionary<string, List<PdfImageObj>>();
         this.imgSeq = 0;
@@ -139,25 +139,25 @@ public class PdfCanvas {
         this.lastUsageFont = null;
         this.lastUsage = null;
         this.cachedResolver = null;
-        this.cachedResLat = null;
-        this.cachedResEa = null;
+        this.cachedResLat = "";
+        this.cachedResEa = "";
         this.cachedResBold = false;
         this.cachedResItalic = false;
         this.cachedMetrics = null;
         this.cachedFmSize = -1.0;
         this.cachedFmBold = false;
-        this.cachedFmLat = null;
-        this.cachedFmEa = null;
+        this.cachedFmLat = "";
+        this.cachedFmEa = "";
         this.cachedSpaceAdv8 = 0.0;
     }
 
-    public void SetActiveTabStops(List<double> stops) {
+    public void SetActiveTabStops(List<double>? stops) {
         this.activeTabStops = stops;
         this.activeTabAligns = null;
         this.activeTabLeaders = null;
     }
 
-    public void SetActiveTabStopsEx(List<double> stops, List<string> aligns, List<string> leaders) {
+    public void SetActiveTabStopsEx(List<double>? stops, List<string>? aligns, List<string>? leaders) {
         this.activeTabStops = stops;
         this.activeTabAligns = aligns;
         this.activeTabLeaders = leaders;
@@ -214,7 +214,7 @@ public class PdfCanvas {
             int gid = 0;
             bool sb = false;
             int fb = -1;
-            PdfTtfFontData f = resolver.Resolve(c, out gid, out sb, out fb);
+            PdfTtfFontData? f = resolver.Resolve(c, out gid, out sb, out fb);
             if (f != null) {
                 w = w + f.AdvanceEm(gid) * sz;
             } else {
@@ -227,12 +227,13 @@ public class PdfCanvas {
     }
 
     private PdfTtfRunResolver GetCachedResolver(string latFam, string eaFam, bool bold, bool italic) {
-        if (this.cachedResolver != null
+        PdfTtfRunResolver? cr = this.cachedResolver;
+        if (cr != null
             && this.cachedResBold == bold
             && this.cachedResItalic == italic
             && this.cachedResLat == latFam
             && this.cachedResEa == eaFam) {
-            return this.cachedResolver;
+            return cr;
         }
         PdfTtfRunResolver r = PdfTtfRegistry.CreateResolver(latFam, eaFam, bold, italic);
         this.cachedResolver = r;
@@ -244,13 +245,14 @@ public class PdfCanvas {
     }
 
     private PdfFontMetrics GetCachedMetrics(double sz, bool bold, string latFam, string eaFam, out double spaceAdv8) {
-        if (this.cachedMetrics != null
+        PdfFontMetrics? cm = this.cachedMetrics;
+        if (cm != null
             && this.cachedFmSize == sz
             && this.cachedFmBold == bold
             && this.cachedFmLat == latFam
             && this.cachedFmEa == eaFam) {
             spaceAdv8 = this.cachedSpaceAdv8;
-            return this.cachedMetrics;
+            return cm;
         }
         PdfFontMetrics fm = new PdfFontMetrics(sz, bold, latFam, eaFam);
         double adv8 = fm.AdvanceOf(32) * 8.0;
@@ -277,10 +279,11 @@ public class PdfCanvas {
         return buf.ToStr(0, 6);
     }
 
-    PdfTtfUsage GetOrCreateUsage(PdfTtfFontData font) {
+    PdfTtfUsage? GetOrCreateUsage(PdfTtfFontData? font) {
         if (font == null) { return null; }
-        if (this.lastUsageFont == font && this.lastUsage != null) {
-            return this.lastUsage;
+        PdfTtfUsage? lu = this.lastUsage;
+        if (this.lastUsageFont == font && lu != null) {
+            return lu;
         }
         for (int i = 0; i < this.dynamicTtfUsages.Count; i = i + 1) {
             PdfTtfUsage cand = this.dynamicTtfUsages[i];
@@ -291,7 +294,7 @@ public class PdfCanvas {
             }
         }
         string key = font.filePath + "#" + font.psName;
-        PdfTtfUsage existing = null;
+        PdfTtfUsage existing;
         if (this.usageByKey.TryGetValue(key, out existing)) {
             this.lastUsageFont = font;
             this.lastUsage = existing;
@@ -856,9 +859,10 @@ public class PdfCanvas {
                 if (relX < 0.0) { relX = 0.0; }
                 double stop = -1.0;
                 int matchedIdx = -1;
-                if (this.activeTabStops != null && this.activeTabStops.Count > 0) {
-                    for (int ti = 0; ti < this.activeTabStops.Count; ti = ti + 1) {
-                        double ts = this.activeTabStops[ti];
+                List<double>? tabStops = this.activeTabStops;
+                if (tabStops != null && tabStops.Count > 0) {
+                    for (int ti = 0; ti < tabStops.Count; ti = ti + 1) {
+                        double ts = tabStops[ti];
                         if (ts > relX + 0.5) { stop = ts; matchedIdx = ti; break; }
                     }
                 }
@@ -868,11 +872,13 @@ public class PdfCanvas {
                 string tAlign = "left";
                 string tLeader = "";
                 if (matchedIdx >= 0) {
-                    if (this.activeTabAligns != null && matchedIdx < this.activeTabAligns.Count && this.activeTabAligns[matchedIdx] != null) {
-                        tAlign = this.activeTabAligns[matchedIdx];
+                    List<string>? tabAligns = this.activeTabAligns;
+                    if (tabAligns != null && matchedIdx < tabAligns.Count && tabAligns[matchedIdx] != null) {
+                        tAlign = tabAligns[matchedIdx];
                     }
-                    if (this.activeTabLeaders != null && matchedIdx < this.activeTabLeaders.Count && this.activeTabLeaders[matchedIdx] != null) {
-                        tLeader = this.activeTabLeaders[matchedIdx];
+                    List<string>? tabLeaders = this.activeTabLeaders;
+                    if (tabLeaders != null && matchedIdx < tabLeaders.Count && tabLeaders[matchedIdx] != null) {
+                        tLeader = tabLeaders[matchedIdx];
                     }
                 }
                 double targetX = lineOriginX + stop;
@@ -910,9 +916,9 @@ public class PdfCanvas {
             int firstGid = 0;
             bool synthBold = false;
             int fbSlot = -1;
-            PdfTtfFontData font = resolver.Resolve(cp, out firstGid, out synthBold, out fbSlot);
+            PdfTtfFontData? font = resolver.Resolve(cp, out firstGid, out synthBold, out fbSlot);
             if (font != null) {
-                PdfTtfUsage usage = this.GetOrCreateUsage(font);
+                PdfTtfUsage? usage = this.GetOrCreateUsage(font);
                 if (usage == null) { i = i + 1; continue; }
                 double segW = 0.0;
                 bool useFirst = true;
@@ -930,7 +936,7 @@ public class PdfCanvas {
                     } else {
                         bool sb2 = false;
                         int fb2 = -1;
-                        PdfTtfFontData f2 = resolver.Resolve(c2, out gid, out sb2, out fb2);
+                        PdfTtfFontData? f2 = resolver.Resolve(c2, out gid, out sb2, out fb2);
                         if (f2 != font || sb2 != synthBold) { break; }
                     }
                     if (!emitted) {
@@ -990,7 +996,7 @@ public class PdfCanvas {
                     int g2 = 0;
                     bool sb2 = false;
                     int fb2 = -1;
-                    PdfTtfFontData f2 = resolver.Resolve(c2, out g2, out sb2, out fb2);
+                    PdfTtfFontData? f2 = resolver.Resolve(c2, out g2, out sb2, out fb2);
                     if (f2 != null || fb2 != -1) { break; }
                     if (!emitted) {
                         emitted = true;
@@ -1035,7 +1041,7 @@ public class PdfCanvas {
                     int g2 = 0;
                     bool sb2 = false;
                     int fb2 = -1;
-                    PdfTtfFontData f2 = resolver.Resolve(c2, out g2, out sb2, out fb2);
+                    PdfTtfFontData? f2 = resolver.Resolve(c2, out g2, out sb2, out fb2);
                     if (f2 != null || fb2 != -2) { break; }
                     if (!emitted) {
                         emitted = true;
@@ -1116,7 +1122,7 @@ public class PdfCanvas {
             int gid0 = 0;
             bool sb0 = false;
             int fb0 = -1;
-            PdfTtfFontData f0 = resolver.Resolve(cp, out gid0, out sb0, out fb0);
+            PdfTtfFontData? f0 = resolver.Resolve(cp, out gid0, out sb0, out fb0);
             if (f0 != null) {
                 totalW = totalW + f0.AdvanceEm(gid0) * sz;
             } else {
@@ -1162,9 +1168,9 @@ public class PdfCanvas {
             int firstGid = 0;
             bool synthBold = false;
             int fbSlot = -1;
-            PdfTtfFontData font = resolver.Resolve(cp, out firstGid, out synthBold, out fbSlot);
+            PdfTtfFontData? font = resolver.Resolve(cp, out firstGid, out synthBold, out fbSlot);
             if (font != null) {
-                PdfTtfUsage usage = this.GetOrCreateUsage(font);
+                PdfTtfUsage? usage = this.GetOrCreateUsage(font);
                 if (usage == null) { i = i + 1; continue; }
                 double segW = 0.0;
                 bool useFirst = true;
@@ -1181,7 +1187,7 @@ public class PdfCanvas {
                     } else {
                         bool sb2 = false;
                         int fb2 = -1;
-                        PdfTtfFontData f2 = resolver.Resolve(c2, out gid, out sb2, out fb2);
+                        PdfTtfFontData? f2 = resolver.Resolve(c2, out gid, out sb2, out fb2);
                         if (f2 != font || sb2 != synthBold) { break; }
                     }
                     if (!emitted) {
@@ -1225,7 +1231,7 @@ public class PdfCanvas {
                     int g2 = 0;
                     bool sb2 = false;
                     int fb2 = -1;
-                    PdfTtfFontData f2 = resolver.Resolve(c2, out g2, out sb2, out fb2);
+                    PdfTtfFontData? f2 = resolver.Resolve(c2, out g2, out sb2, out fb2);
                     if (f2 != null || fb2 != -1) { break; }
                     if (!emitted) {
                         emitted = true;
@@ -1264,7 +1270,7 @@ public class PdfCanvas {
                     int g2 = 0;
                     bool sb2 = false;
                     int fb2 = -1;
-                    PdfTtfFontData f2 = resolver.Resolve(c2, out g2, out sb2, out fb2);
+                    PdfTtfFontData? f2 = resolver.Resolve(c2, out g2, out sb2, out fb2);
                     if (f2 != null || fb2 != -2) { break; }
                     if (!emitted) {
                         emitted = true;
@@ -1303,7 +1309,7 @@ public class PdfCanvas {
         if (this.current == null || w <= 0.0 || h <= 0.0 || data == null || data.Length < 4) {
             return false;
         }
-        PdfImageObj imgObj = this.FindOrCreateImage(data);
+        PdfImageObj? imgObj = this.FindOrCreateImage(data);
         if (imgObj == null) { return false; }
 
         double botY = this.current.FlipY(y + h);
@@ -1353,7 +1359,7 @@ public class PdfCanvas {
             this.PopClip();
             return ok;
         }
-        PdfImageObj imgObj = this.FindOrCreateImage(data);
+        PdfImageObj? imgObj = this.FindOrCreateImage(data);
         if (imgObj == null) { return false; }
 
         double cx = x + w * 0.5;
@@ -1462,11 +1468,12 @@ public class PdfCanvas {
         return true;
     }
 
-    PdfImageObj FindOrCreateImage(byte[] data) {
+    PdfImageObj? FindOrCreateImage(byte[] data) {
         int hash = PdfCanvas.HashBytes(data);
         string bKey = data.Length.ToString() + ":" + hash.ToString();
-        List<PdfImageObj> bucket = null;
-        if (this.imageBuckets.TryGetValue(bKey, out bucket) && bucket != null) {
+        List<PdfImageObj> bucket;
+        bool hasBucket = this.imageBuckets.TryGetValue(bKey, out bucket);
+        if (hasBucket) {
             for (int i = 0; i < bucket.Count; i = i + 1) {
                 PdfImageObj ex = bucket[i];
                 if (ex.srcLen == data.Length && ex.srcHash == hash && PdfCanvas.BytesEqual(ex.srcRef, data)) {
@@ -1486,7 +1493,7 @@ public class PdfCanvas {
             PdfImageObj jpgObj = new PdfImageObj(imName, jw, jh, jcs, 8,
                 "/DCTDecode", data, "", null, data.Length, hash, data);
             this.images.Add(jpgObj);
-            if (bucket == null) {
+            if (!hasBucket) {
                 bucket = new List<PdfImageObj>();
                 this.imageBuckets[bKey] = bucket;
             }
@@ -1530,7 +1537,7 @@ public class PdfCanvas {
             rgbFilter = "";
         }
 
-        byte[] smaskBytes = null;
+        byte[]? smaskBytes = null;
         string smaskFilter = "";
         if (hasAlpha) {
             smaskBytes = Deflate.ZlibCompress(alpha, 6);
@@ -1545,7 +1552,7 @@ public class PdfCanvas {
             rgbFilter, rgbCompressed, smaskFilter, smaskBytes,
             data.Length, hash, data);
         this.images.Add(pngObj);
-        if (bucket == null) {
+        if (!hasBucket) {
             bucket = new List<PdfImageObj>();
             this.imageBuckets[bKey] = bucket;
         }
@@ -1614,7 +1621,7 @@ public class PdfCanvas {
         return h;
     }
 
-    static bool BytesEqual(byte[] a, byte[] b) {
+    static bool BytesEqual(byte[]? a, byte[]? b) {
         if (a == b) { return true; }
         if (a == null || b == null || a.Length != b.Length) { return false; }
         for (int i = 0; i < a.Length; i = i + 1) {

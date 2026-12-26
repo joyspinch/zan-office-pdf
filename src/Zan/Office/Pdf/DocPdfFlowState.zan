@@ -63,8 +63,8 @@ class DocPdfFootnoteTracker {
                 this.fnPage.Add(0 - 1);
                 this.fnLines.Add(lines);
                 this.fnHeights.Add(lines.Count * this.lineAdv);
-                List<int> pb = null;
-                if (!this.fnByPara.TryGetValue(fn.paraIndex, out pb) || pb == null) {
+                List<int> pb;
+                if (!this.fnByPara.TryGetValue(fn.paraIndex, out pb)) {
                     pb = new List<int>();
                     this.fnByPara[fn.paraIndex] = pb;
                 }
@@ -93,8 +93,8 @@ class DocPdfFootnoteTracker {
     private void RecordPageAssignment(int fnIdx, int pageIdx) {
         this.fnPage[fnIdx] = pageIdx;
         this.assignedCount = this.assignedCount + 1;
-        List<int> pgBucket = null;
-        if (!this.fnByPage.TryGetValue(pageIdx, out pgBucket) || pgBucket == null) {
+        List<int> pgBucket;
+        if (!this.fnByPage.TryGetValue(pageIdx, out pgBucket)) {
             pgBucket = new List<int>();
             this.fnByPage[pageIdx] = pgBucket;
         }
@@ -106,8 +106,8 @@ class DocPdfFootnoteTracker {
 
     public double MeasureParaFootnotes(DocDocument doc, int paraIdx) {
         if (doc == null || doc.footnotes == null || doc.footnotes.Count == 0) { return 0.0; }
-        List<int> bucket = null;
-        if (!this.fnByPara.TryGetValue(paraIdx, out bucket) || bucket == null) { return 0.0; }
+        List<int> bucket;
+        if (!this.fnByPara.TryGetValue(paraIdx, out bucket)) { return 0.0; }
         double h = 0.0;
         for (int k = 0; k < bucket.Count; k = k + 1) {
             int i = bucket[k];
@@ -120,8 +120,8 @@ class DocPdfFootnoteTracker {
 
     public void AssignParaFootnotesToPage(DocDocument doc, int paraIdx, int pageIdx) {
         if (doc == null || doc.footnotes == null || doc.footnotes.Count == 0) { return; }
-        List<int> bucket = null;
-        if (!this.fnByPara.TryGetValue(paraIdx, out bucket) || bucket == null) { return; }
+        List<int> bucket;
+        if (!this.fnByPara.TryGetValue(paraIdx, out bucket)) { return; }
         this.EnsurePageSlot(pageIdx);
         for (int k = 0; k < bucket.Count; k = k + 1) {
             int i = bucket[k];
@@ -163,8 +163,8 @@ class DocPdfFootnoteTracker {
     public List<int> CollectPageFootnotes(int pageIdx, bool includeOrphans, out double blockH) {
         blockH = 0.0;
         List<int> res = new List<int>();
-        List<int> pgBucket = null;
-        if (this.fnByPage.TryGetValue(pageIdx, out pgBucket) && pgBucket != null) {
+        List<int> pgBucket;
+        if (this.fnByPage.TryGetValue(pageIdx, out pgBucket)) {
             for (int k = 0; k < pgBucket.Count; k = k + 1) {
                 int fi = pgBucket[k];
                 res.Add(fi);
@@ -190,9 +190,9 @@ class DocPdfParaSegment {
     public bool pageBreakBefore;
     public bool colBreakBefore;
     public HAlign align;
-    public List<double> tabStops;
-    public List<string> tabStopAligns;
-    public List<string> tabStopLeaders;
+    public List<double>? tabStops;
+    public List<string>? tabStopAligns;
+    public List<string>? tabStopLeaders;
 
     public DocPdfParaSegment(bool pb) {
         this.text = "";
@@ -212,10 +212,10 @@ class DocPdfCellImage {
     public double relY;
     public double w;
     public double h;
-    public DocImageAsset asset;
+    public DocImageAsset? asset;
     public string label;
 
-    public DocPdfCellImage(double x, double y, double w, double h, DocImageAsset asset, string label) {
+    public DocPdfCellImage(double x, double y, double w, double h, DocImageAsset? asset, string label) {
         this.relX = x;
         this.relY = y;
         this.w = w;

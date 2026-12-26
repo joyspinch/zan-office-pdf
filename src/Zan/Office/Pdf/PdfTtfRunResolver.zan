@@ -12,14 +12,14 @@ public class PdfTtfRunResolver {
     private bool latIsCjk;
     private bool hasLat;
     private bool hasEa;
-    private PdfTtfFontData lat0; private bool latSb0;
-    private PdfTtfFontData lat1; private bool latSb1;
-    private PdfTtfFontData lat2; private bool latSb2;
-    private PdfTtfFontData lat3; private bool latSb3;
-    private PdfTtfFontData ea0; private bool eaSb0;
-    private PdfTtfFontData ea1; private bool eaSb1;
-    private PdfTtfFontData ea2; private bool eaSb2;
-    private PdfTtfFontData ea3; private bool eaSb3;
+    private PdfTtfFontData? lat0; private bool latSb0;
+    private PdfTtfFontData? lat1; private bool latSb1;
+    private PdfTtfFontData? lat2; private bool latSb2;
+    private PdfTtfFontData? lat3; private bool latSb3;
+    private PdfTtfFontData? ea0; private bool eaSb0;
+    private PdfTtfFontData? ea1; private bool eaSb1;
+    private PdfTtfFontData? ea2; private bool eaSb2;
+    private PdfTtfFontData? ea3; private bool eaSb3;
     private PdfTtfFontData[] defFonts;
 
     public PdfTtfRunResolver(string latinFamily, string eastAsiaFamily, bool bold, bool italic) {
@@ -55,51 +55,59 @@ public class PdfTtfRunResolver {
         this.defFonts = PdfTtfRegistry.DefaultFonts();
     }
 
-    private PdfTtfFontData TryLat(int cp, out int outGid, out bool synthBold) {
-        if (this.lat0 != null) {
-            int g = this.lat0.LookupGid(cp);
-            if (g != 0) { outGid = g; synthBold = this.latSb0; return this.lat0; }
+    private PdfTtfFontData? TryLat(int cp, out int outGid, out bool synthBold) {
+        PdfTtfFontData? f0 = this.lat0;
+        if (f0 != null) {
+            int g = f0.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.latSb0; return f0; }
         }
-        if (this.lat1 != null) {
-            int g = this.lat1.LookupGid(cp);
-            if (g != 0) { outGid = g; synthBold = this.latSb1; return this.lat1; }
+        PdfTtfFontData? f1 = this.lat1;
+        if (f1 != null) {
+            int g = f1.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.latSb1; return f1; }
         }
-        if (this.lat2 != null) {
-            int g = this.lat2.LookupGid(cp);
-            if (g != 0) { outGid = g; synthBold = this.latSb2; return this.lat2; }
+        PdfTtfFontData? f2 = this.lat2;
+        if (f2 != null) {
+            int g = f2.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.latSb2; return f2; }
         }
-        if (this.lat3 != null) {
-            int g = this.lat3.LookupGid(cp);
-            if (g != 0) { outGid = g; synthBold = this.latSb3; return this.lat3; }
-        }
-        outGid = 0;
-        synthBold = false;
-        return null;
-    }
-
-    private PdfTtfFontData TryEa(int cp, out int outGid, out bool synthBold) {
-        if (this.ea0 != null) {
-            int g = this.ea0.LookupGid(cp);
-            if (g != 0) { outGid = g; synthBold = this.eaSb0; return this.ea0; }
-        }
-        if (this.ea1 != null) {
-            int g = this.ea1.LookupGid(cp);
-            if (g != 0) { outGid = g; synthBold = this.eaSb1; return this.ea1; }
-        }
-        if (this.ea2 != null) {
-            int g = this.ea2.LookupGid(cp);
-            if (g != 0) { outGid = g; synthBold = this.eaSb2; return this.ea2; }
-        }
-        if (this.ea3 != null) {
-            int g = this.ea3.LookupGid(cp);
-            if (g != 0) { outGid = g; synthBold = this.eaSb3; return this.ea3; }
+        PdfTtfFontData? f3 = this.lat3;
+        if (f3 != null) {
+            int g = f3.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.latSb3; return f3; }
         }
         outGid = 0;
         synthBold = false;
         return null;
     }
 
-    public PdfTtfFontData Resolve(int cp, out int outGid, out bool syntheticBold, out int fallbackSlot) {
+    private PdfTtfFontData? TryEa(int cp, out int outGid, out bool synthBold) {
+        PdfTtfFontData? f0 = this.ea0;
+        if (f0 != null) {
+            int g = f0.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.eaSb0; return f0; }
+        }
+        PdfTtfFontData? f1 = this.ea1;
+        if (f1 != null) {
+            int g = f1.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.eaSb1; return f1; }
+        }
+        PdfTtfFontData? f2 = this.ea2;
+        if (f2 != null) {
+            int g = f2.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.eaSb2; return f2; }
+        }
+        PdfTtfFontData? f3 = this.ea3;
+        if (f3 != null) {
+            int g = f3.LookupGid(cp);
+            if (g != 0) { outGid = g; synthBold = this.eaSb3; return f3; }
+        }
+        outGid = 0;
+        synthBold = false;
+        return null;
+    }
+
+    public PdfTtfFontData? Resolve(int cp, out int outGid, out bool syntheticBold, out int fallbackSlot) {
         outGid = 0;
         syntheticBold = false;
         fallbackSlot = (cp >= 32 && cp <= 126) ? -1 : -2;
@@ -109,16 +117,16 @@ public class PdfTtfRunResolver {
 
         if (isAsciiOrNarrow) {
             if (this.hasLat && (!this.latIsCjk || !this.hasEa)) {
-                PdfTtfFontData f = this.TryLat(cp, out outGid, out syntheticBold);
+                PdfTtfFontData? f = this.TryLat(cp, out outGid, out syntheticBold);
                 if (f != null) { return f; }
             }
         } else {
             if (this.hasEa) {
-                PdfTtfFontData f = this.TryEa(cp, out outGid, out syntheticBold);
+                PdfTtfFontData? f = this.TryEa(cp, out outGid, out syntheticBold);
                 if (f != null) { return f; }
             }
             if (this.hasLat && (this.latIsCjk || isCjkNarrowPunct)) {
-                PdfTtfFontData f = this.TryLat(cp, out outGid, out syntheticBold);
+                PdfTtfFontData? f = this.TryLat(cp, out outGid, out syntheticBold);
                 if (f != null) { return f; }
             }
         }

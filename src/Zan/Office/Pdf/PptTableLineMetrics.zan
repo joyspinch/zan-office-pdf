@@ -27,7 +27,7 @@ public static class PptTableLineMetrics {
         string family = east ? eastAsia : latin;
         PdfTtfRunResolver resolver = PdfTtfRegistry.CreateResolver(latin, eastAsia, bold, italic);
         int gid = 0; int slot = -1; bool synthetic = false;
-        PdfTtfFontData font = resolver.Resolve(cp, out gid, out synthetic, out slot);
+        PdfTtfFontData? font = resolver.Resolve(cp, out gid, out synthetic, out slot);
         double up = 0.0;
         double down = 0.0;
         if (!PdfCanonicalMetrics.TryVerticalMetrics(family, font, east, out up, out down) && font != null) {

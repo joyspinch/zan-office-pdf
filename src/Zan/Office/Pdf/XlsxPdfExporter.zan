@@ -187,11 +187,11 @@ public static class XlsxPdfExporter {
                 List<int> cks = new List<int>();
                 foreach (int rk in fsh.rows) {
                     if (hasAnyFormula) { break; }
-                    Row frow = null;
-                    if (!fsh.rows.TryGetValue(rk, out frow) || frow == null) { continue; }
+                    Row frow;
+                    if (!fsh.rows.TryGetValue(rk, out frow)) { continue; }
                     frow.CopyColumnIndexes(cks);
                     for (int ci = 0; ci < cks.Count; ci = ci + 1) {
-                        Cell fcell = null;
+                        Cell fcell;
                         if (frow.TryGetCell(cks[ci], out fcell) && fcell != null && fcell.HasFormula) {
                             hasAnyFormula = true;
                             break;
@@ -344,7 +344,7 @@ public static class XlsxPdfExporter {
         // 预计算各列宽（pt，隐藏列为 0）与各行高（pt，隐藏行为 0）。
         double[] baseColW = new double[calcMaxC + 1];
         for (int c = 0; c <= calcMaxC; c = c + 1) {
-            Column col = sh.GetColumn(c);
+            Column? col = sh.GetColumn(c);
             if (col != null && col.hidden) {
                 baseColW[c] = 0.0;
             } else {
@@ -357,7 +357,7 @@ public static class XlsxPdfExporter {
         double[] baseRowH = new double[calcMaxR + 1];
         List<int> cks = new List<int>();
         for (int r = 0; r <= calcMaxR; r = r + 1) {
-            Row row = sh.GetRow(r);
+            Row? row = sh.GetRow(r);
             if (row != null && row.hidden) {
                 baseRowH[r] = 0.0;
             } else {
@@ -369,11 +369,11 @@ public static class XlsxPdfExporter {
                     for (int ki = 0; ki < cks.Count; ki = ki + 1) {
                         int c = cks[ki];
                         if (c < 0 || c > calcMaxC) { continue; }
-                        Cell cell = row.GetCell(c);
+                        Cell? cell = row.GetCell(c);
                         if (cell == null || cell.kind == CellValueKind.Blank) { continue; }
-                        XlsxMergedSpan ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
+                        XlsxMergedSpan? ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
                         if (ms != null && (ms.minRow != r || ms.minCol != c || ms.maxRow != ms.minRow)) { continue; }
-                        CellStyle st = XlsxPdfExporter.CellStyleAt(wb, sh, r, c);
+                        CellStyle? st = XlsxPdfExporter.CellStyleAt(wb, sh, r, c);
                         bool hasWrap = st != null && st.wrapText;
                         string disp = XlsxPdfExporter.FormatCellDisplayCached(wb, sh, cell, XlsxPdfExporter.EffectiveStyleIdAt(sh, r, c), fmtCache);
                         if (disp == null || disp == "") { continue; }
@@ -992,7 +992,7 @@ public static class XlsxPdfExporter {
                 double cx = colX[ci];
                 double cw = colX[ci + 1] - cx;
                 if (cw <= 0.0) { continue; }
-                XlsxMergedSpan ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
+                XlsxMergedSpan? ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
                 if (ms != null) {
                     int spanMinR = ms.minRow >= segMinR ? ms.minRow : segMinR;
                     int spanMaxR = ms.maxRow <= segMaxR ? ms.maxRow : segMaxR;
@@ -1008,7 +1008,7 @@ public static class XlsxPdfExporter {
                     int endC = spanMaxC;
                     double mw = colX[segBaseC + (endC - segMinC) + 1] - cx;
                     double mh = rowY[segBaseR + (endR - segMinR) + 1] - cy;
-                    CellStyle mst = XlsxPdfExporter.CellStyleAt(wb, sh, ms.minRow, ms.minCol);
+                    CellStyle? mst = XlsxPdfExporter.CellStyleAt(wb, sh, ms.minRow, ms.minCol);
                     int cfFill = 0;
                     int cfFont = 0;
                     double barRatio = 0.0;
@@ -1027,7 +1027,7 @@ public static class XlsxPdfExporter {
                         XlsxPdfExporter.DrawPdfDataBar(canvas, sh, ms.minRow, ms.minCol, cx, cy, mw, mh, barRatio, barColor);
                     }
                 } else {
-                    CellStyle st = XlsxPdfExporter.CellStyleAt(wb, sh, r, c);
+                    CellStyle? st = XlsxPdfExporter.CellStyleAt(wb, sh, r, c);
                     int cfFill = 0;
                     int cfFont = 0;
                     double barRatio = 0.0;
@@ -1076,7 +1076,7 @@ public static class XlsxPdfExporter {
                     double cx = colX[ci];
                     double cxRight = colX[ci + 1];
                     if (cxRight <= cx) { continue; }
-                    XlsxMergedSpan ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
+                    XlsxMergedSpan? ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
                     bool drawTop = ms == null || r == ms.minRow || r == segMinR;
                     bool drawBot = ms == null || r == ms.maxRow || r == segMaxR;
                     bool drawLeft = ms == null || c == ms.minCol || c == segMinC;
@@ -1140,7 +1140,7 @@ public static class XlsxPdfExporter {
                 double cx = colX[ci];
                 double cw = colX[ci + 1] - cx;
                 if (cw <= 0.0) { continue; }
-                XlsxMergedSpan ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
+                XlsxMergedSpan? ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
                 if (ms != null) {
                     int spanMinR = ms.minRow >= segMinR ? ms.minRow : segMinR;
                     int spanMaxR = ms.maxRow <= segMaxR ? ms.maxRow : segMaxR;
@@ -1182,9 +1182,9 @@ public static class XlsxPdfExporter {
                 double cx = colX[ci];
                 double cxRight = colX[ci + 1];
                 if (cxRight <= cx) { continue; }
-                XlsxMergedSpan ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
-                CellStyle st = XlsxPdfExporter.CellStyleAt(wb, sh, r, c);
-                CellStyle mst = ms != null ? XlsxPdfExporter.CellStyleAt(wb, sh, ms.minRow, ms.minCol) : null;
+                XlsxMergedSpan? ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
+                CellStyle? st = XlsxPdfExporter.CellStyleAt(wb, sh, r, c);
+                CellStyle? mst = ms != null ? XlsxPdfExporter.CellStyleAt(wb, sh, ms.minRow, ms.minCol) : null;
                 if (st == null && mst == null) { continue; }
                 bool allowTop = ms == null || r == ms.minRow || r == segMinR;
                 bool allowBot = ms == null || r == ms.maxRow || r == segMaxR;
@@ -1245,7 +1245,8 @@ public static class XlsxPdfExporter {
         if (!draft && sh.pictures != null && sh.pictures.Count > 0) {
             for (int pi = 0; pi < sh.pictures.Count; pi = pi + 1) {
                 SheetPicture pic = sh.pictures[pi];
-                if (pic == null || pic.data == null || pic.data.Length < 4) { continue; }
+                byte[]? picData = pic != null ? pic.data : null;
+                if (pic == null || picData == null || picData.Length < 4) { continue; }
                 if (pic.anchorRow < r0 || pic.anchorRow > r1 || pic.anchorCol < c0 || pic.anchorCol > c1) {
                     continue;
                 }
@@ -1265,7 +1266,7 @@ public static class XlsxPdfExporter {
                 if (px0 + pw > gridX + contentW) { pw = gridX + contentW - px0; }
                 if (py0 + ph > gridY + contentH) { ph = gridY + contentH - py0; }
                 if (pw > 4.0 && ph > 4.0) {
-                    canvas.DrawImageBytes(px0, py0, pw, ph, pic.data);
+                    canvas.DrawImageBytes(px0, py0, pw, ph, picData);
                 }
             }
         }
@@ -1620,7 +1621,7 @@ public static class XlsxPdfExporter {
         }
 
         int n = cd.labels.Count;
-        double[][] stackedCum = null;
+        double[][] stackedCum = new double[0][];
         double yMin = cd.minV < 0.0 ? cd.minV : 0.0;
         double yMax = cd.maxV > 0.0 ? cd.maxV : 0.0;
         double secMin = cd.hasSecAxis ? (cd.secMinV < 0.0 ? cd.secMinV : 0.0) : 0.0;
@@ -1628,7 +1629,7 @@ public static class XlsxPdfExporter {
         if (stackedArea) {
             stackedCum = new double[cd.series.Count][];
             double[] runSum = new double[n];
-            double[] totAbs = pctArea ? new double[n] : null;
+            double[] totAbs = pctArea ? new double[n] : new double[0];
             if (pctArea) {
                 for (int si = 0; si < cd.series.Count; si = si + 1) {
                     List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
@@ -1910,7 +1911,7 @@ public static class XlsxPdfExporter {
                 }
             }
         } else if (ch.chartKind == SheetChartKind.Area) {
-            if (stackedArea && stackedCum != null) {
+            if (stackedArea && stackedCum.Length > 0) {
                 for (int si = 0; si < cd.series.Count; si = si + 1) {
                     double[] pxs = new double[n * 2];
                     double[] pys = new double[n * 2];
@@ -2060,13 +2061,14 @@ public static class XlsxPdfExporter {
     static void DrawCellText(PdfCanvas canvas, Workbook wb, Sheet sh,
         int r, int c, double x, double y, double w, double h,
         double defFont, double fontScale, PdfColor defaultInk, FormatCodeCache fmtCache) {
-        Cell cell = sh.GetCell(r, c);
+        Cell? cell = sh.GetCell(r, c);
         if (cell == null || cell.kind == CellValueKind.Blank) { return; }
         string text = XlsxPdfExporter.FormatCellDisplayCached(wb, sh, cell, XlsxPdfExporter.EffectiveStyleIdAt(sh, r, c), fmtCache);
         if (text == null || text == "") { return; }
 
-        SheetHyperlink hl = sh.FindHyperlink(r, c);
-        string fnLink = cell.formula != null ? FormulaEngine.EvalHyperlinkTarget(wb, sh.id, r, c, cell.formula) : "";
+        SheetHyperlink? hl = sh.FindHyperlink(r, c);
+        string? cellF = cell.formula;
+        string fnLink = cellF != null ? FormulaEngine.EvalHyperlinkTarget(wb, sh.id, r, c, cellF) : "";
         bool isHyperlink = hl != null || fnLink.Length > 0;
         string linkUri = "";
         if (hl != null && hl.target != null && hl.target.Length > 0) {
@@ -2075,7 +2077,7 @@ public static class XlsxPdfExporter {
             linkUri = fnLink;
         }
 
-        CellStyle st = XlsxPdfExporter.CellStyleAt(wb, sh, r, c);
+        CellStyle? st = XlsxPdfExporter.CellStyleAt(wb, sh, r, c);
         double fontPt = defFont;
         bool bold = false;
         bool italic = false;
@@ -2109,7 +2111,7 @@ public static class XlsxPdfExporter {
                 underline = true;
             }
         }
-        TableDef tblPdf = sh.FindTableAt(r, c);
+        TableDef? tblPdf = sh.FindTableAt(r, c);
         if (tblPdf != null) {
             if (r == tblPdf.HeaderRow()) {
                 if (st == null || st.fontColor.IsNone()) { ink = PdfColor.White; }
@@ -2160,7 +2162,7 @@ public static class XlsxPdfExporter {
         string cellFont = (st != null && st.fontName != null) ? st.fontName : "";
         canvas.PushClip(x + 0.5, y + 0.5, w - 1.0, h - 1.0);
         PdfFontMetrics fm = new PdfFontMetrics(fontPt, bold, italic, cellFont, cellFont);
-        List<CellRichRun> richRuns = sh.GetCellRichRuns(r, c);
+        List<CellRichRun>? richRuns = sh.GetCellRichRuns(r, c);
         if (richRuns != null && richRuns.Count > 0 && !wrap && text.IndexOf("\n") < 0) {
             double totalTw = 0.0;
             for (int ri = 0; ri < richRuns.Count; ri = ri + 1) {
@@ -2355,9 +2357,9 @@ public static class XlsxPdfExporter {
         PdfColor negCol = bw ? PdfColor.FromRgb(80, 80, 80) : PdfColor.FromRgb(214, 62, 58);
         PdfColor axisCol = bw ? PdfColor.Black : PdfColor.FromRgb(100, 108, 122);
 
-        Cell cell = sh != null ? sh.GetCell(r, c) : null;
+        Cell? cell = sh != null ? sh.GetCell(r, c) : null;
         if (sh != null && sh.condFormats != null && cell != null && cell.kind == CellValueKind.Number) {
-            CondFormatRule matched = null;
+            CondFormatRule? matched = null;
             for (int i = 0; i < sh.condFormats.Count; i = i + 1) {
                 CondFormatRule cr = sh.condFormats[i];
                 if (cr != null && cr.kind == CondRuleKind.DataBar && cr.Contains(r, c)) {
@@ -2372,10 +2374,10 @@ public static class XlsxPdfExporter {
                 double minV = 0.0; double maxV = 0.0; bool any = false;
                 int scanned = 0;
                 for (int rr = nr.minRow; rr <= rMax && scanned < 4096; rr = rr + 1) {
-                    Row ro = sh.GetRow(rr);
+                    Row? ro = sh.GetRow(rr);
                     if (ro == null) { continue; }
                     for (int cc = nr.minCol; cc <= cMax && scanned < 4096; cc = cc + 1) {
-                        Cell ccCell = ro.GetCell(cc);
+                        Cell? ccCell = ro.GetCell(cc);
                         scanned = scanned + 1;
                         if (ccCell == null || ccCell.kind != CellValueKind.Number) { continue; }
                         if (!any) { minV = ccCell.number; maxV = ccCell.number; any = true; }
@@ -2507,17 +2509,17 @@ public static class XlsxPdfExporter {
 
     static void DrawCellSparkline(PdfCanvas canvas, Workbook wb, Sheet sh, int r, int c,
         double cx, double cy, double cw, double ch) {
-        SparklineGroup grp = null;
-        SparklineItem it = null;
+        SparklineGroup grp;
+        SparklineItem it;
         if (!sh.FindSparkline(r, c, out grp, out it)) { return; }
         XlsxPdfExporter.DrawSparklineDirect(canvas, wb, sh, grp, it, cx, cy, cw, ch);
     }
 
     static void DrawSparklineDirect(PdfCanvas canvas, Workbook wb, Sheet sh,
-        SparklineGroup grp, SparklineItem it, double cx, double cy, double cw, double ch) {
+        SparklineGroup? grp, SparklineItem? it, double cx, double cy, double cw, double ch) {
         if (grp == null || it == null) { return; }
-        List<double> vals = null;
-        List<bool> valid = null;
+        List<double> vals;
+        List<bool> valid;
         SparklineGroup.ExtractValues(wb, sh, it, out vals, out valid);
         if (vals == null || vals.Count == 0) { return; }
         int n = vals.Count;
@@ -2660,7 +2662,7 @@ public static class XlsxPdfExporter {
 
     static int ResolveTablePdfBg(Sheet sh, int row, int col) {
         if (sh == null || sh.tables == null || sh.tables.Count == 0) { return 0; }
-        TableDef tb = sh.FindTableAt(row, col);
+        TableDef? tb = sh.FindTableAt(row, col);
         if (tb == null) { return 0; }
         TableStylePalette pal = TableStylePalette.Resolve(tb.styleInfo != null ? tb.styleInfo.name : "");
         if (row == tb.HeaderRow()) { return pal.headerBg; }
@@ -2672,7 +2674,7 @@ public static class XlsxPdfExporter {
         return 0;
     }
 
-    static void FillCellBackground(PdfCanvas canvas, CellStyle st,
+    static void FillCellBackground(PdfCanvas canvas, CellStyle? st,
         double x, double y, double w, double h) {
         if (st == null || w <= 0.0 || h <= 0.0) { return; }
         if (st.fillGradient && !st.fillGradStart.IsNone() && !st.fillGradEnd.IsNone()) {
@@ -2792,14 +2794,14 @@ public static class XlsxPdfExporter {
         if (sh == null) { return 0; }
         int sid = sh.GetStyleId(r, c);
         if (sid > 0) { return sid; }
-        Row ro = sh.GetRow(r);
+        Row? ro = sh.GetRow(r);
         if (ro != null && ro.styleId > 0) { return ro.styleId; }
-        Column co = sh.GetColumn(c);
+        Column? co = sh.GetColumn(c);
         if (co != null && co.styleId > 0) { return co.styleId; }
         return 0;
     }
 
-    static CellStyle CellStyleAt(Workbook wb, Sheet sh, int r, int c) {
+    static CellStyle? CellStyleAt(Workbook wb, Sheet sh, int r, int c) {
         int sid = XlsxPdfExporter.EffectiveStyleIdAt(sh, r, c);
         if (sid <= 0) { return null; }
         return wb.styles.Get(sid);
@@ -2832,10 +2834,10 @@ public static class XlsxPdfExporter {
         }
     }
 
-    static XlsxMergedSpan FindMergeFast(Dictionary<long, XlsxMergedSpan> map,
+    static XlsxMergedSpan? FindMergeFast(Dictionary<long, XlsxMergedSpan> map,
         List<XlsxMergedSpan> large, int r, int c) {
         if (map != null && map.Count > 0) {
-            XlsxMergedSpan sp = null;
+            XlsxMergedSpan sp;
             if (map.TryGetValue(((long)r << 20) | (long)c, out sp)) { return sp; }
         }
         if (large != null) {
@@ -2854,7 +2856,7 @@ public static class XlsxPdfExporter {
         return XlsxPdfExporter.FormatCellDisplayCached(wb, sh, cell, sid, null);
     }
 
-    static string FormatCellDisplayCached(Workbook wb, Sheet sh, Cell cell, int effStyleId, FormatCodeCache fmtCache) {
+    static string FormatCellDisplayCached(Workbook wb, Sheet sh, Cell cell, int effStyleId, FormatCodeCache? fmtCache) {
         if (cell == null || cell.kind == CellValueKind.Blank) { return ""; }
         if (cell.kind == CellValueKind.Text) {
             string s = sh.strings.Get(cell.textId);

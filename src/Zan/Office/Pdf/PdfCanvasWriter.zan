@@ -59,6 +59,9 @@ class PdfCanvasWriter {
         this.pages = pages;
         this.images = images;
         this.gStates = states;
+        this.imgObjNums = new int[0];
+        this.offsets = new int[0];
+        this.ms = new MemoryStream(0);
     }
 
     private int EstimateCapacity() {
@@ -74,7 +77,8 @@ class PdfCanvasWriter {
         for (int i = 0; i < this.images.Count; i = i + 1) {
             PdfImageObj img = this.images[i];
             if (img.streamBytes != null) { est = est + (long)img.streamBytes.Length; }
-            if (img.smaskBytes != null) { est = est + (long)img.smaskBytes.Length; }
+            byte[]? sm = img.smaskBytes;
+            if (sm != null) { est = est + (long)sm.Length; }
             est = est + 256L;
         }
         est = est + (long)this.validOutlines.Count * 192L + (long)this.offsets.Length * 24L;
@@ -218,7 +222,7 @@ class PdfCanvasWriter {
         for (int s = 0; s < fonts.Count; s = s + 1) {
             PdfTtfUsage u = fonts[s];
             if (u == null || !u.HasUsedGlyphs()) { continue; }
-            byte[] subTtf = u.BuildSubsetFontBytes();
+            byte[]? subTtf = u.BuildSubsetFontBytes();
             if (subTtf == null || subTtf.Length == 0) {
                 this.fallbackUsages.Add(u);
                 continue;
@@ -270,7 +274,8 @@ class PdfCanvasWriter {
     }
 
     private static bool HasMask(PdfImageObj image) {
-        return image.smaskBytes != null && image.smaskBytes.Length > 0;
+        byte[]? sm = image.smaskBytes;
+        return sm != null && sm.Length > 0;
     }
 
     private void BeginObject(int id) {
@@ -503,8 +508,12 @@ class PdfCanvasWriter {
             this.ms.Write(" 0 R");
         }
         this.ms.WriteByte(32);
-        this.WriteBinaryStream(mask ? image.smaskBytes : image.streamBytes,
-            mask ? image.smaskFilter : image.filter, 0);
+        if (mask) {
+            byte[]? sm = image.smaskBytes;
+            this.WriteBinaryStream(sm != null ? sm : new byte[0], image.smaskFilter, 0);
+        } else {
+            this.WriteBinaryStream(image.streamBytes, image.filter, 0);
+        }
     }
 
     private void WriteResourceDictionary() {

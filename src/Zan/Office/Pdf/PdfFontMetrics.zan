@@ -89,7 +89,7 @@ public class PdfFontMetrics : IFontMetrics {
         int gid = 0;
         bool synthBold = false;
         int fbSlot = -1;
-        PdfTtfFontData font = this.ttfResolver.Resolve(codePoint, out gid, out synthBold, out fbSlot);
+        PdfTtfFontData? font = this.ttfResolver.Resolve(codePoint, out gid, out synthBold, out fbSlot);
         double adv = 0.0;
         double canonAdv = 0.0;
         if (PdfCanonicalMetrics.TryAsciiAdvanceEm(this.latinFamily, font, codePoint, this.bold, out canonAdv)) {
@@ -122,7 +122,7 @@ public class PdfFontMetrics : IFontMetrics {
         int gid = 0;
         bool synthBold = false;
         int slot = -1;
-        PdfTtfFontData font = this.ttfResolver.Resolve(cp, out gid, out synthBold, out slot);
+        PdfTtfFontData? font = this.ttfResolver.Resolve(cp, out gid, out synthBold, out slot);
         bool isCjkNarrowPunct = (cp == 0x201C || cp == 0x201D || cp == 0x2018 || cp == 0x2019
             || cp == 0x2014 || cp == 0x2026 || cp == 0x00B7 || cp == 0x30FB);
         bool isEast = (cp > 126) && (CharClass.IsWideCodePoint(cp) || isCjkNarrowPunct);
@@ -153,7 +153,7 @@ public class PdfFontMetrics : IFontMetrics {
         int gid = 0;
         int slot = -1;
         bool synthetic = false;
-        PdfTtfFontData font = resolver.Resolve(cp > 0 ? cp : 65, out gid, out synthetic, out slot);
+        PdfTtfFontData? font = resolver.Resolve(cp > 0 ? cp : 65, out gid, out synthetic, out slot);
         double ascEm = 0.0;
         double descEm = 0.0;
         if (PdfCanonicalMetrics.TryVerticalMetrics(family, font, east, out ascEm, out descEm)) {

@@ -134,7 +134,7 @@ internal class PdfTtfUsage {
         return sb.ToString().ToBytes();
     }
 
-    public byte[] BuildSubsetFontBytes() {
+    public byte[]? BuildSubsetFontBytes() {
         return this.font.BuildSubsetFromGids(this.usedGids, this.maxUsedGid);
     }
 
@@ -178,16 +178,12 @@ public static class PdfTtfRegistry {
     public const int SlotCount = 6;
     private static string registryLock = "Zan.Office.Pdf.PdfTtfRegistry.registryLock";
     private static bool initialized = false;
-    private static PdfTtfFontData[] defaultFonts = null;
-    private static Dictionary<string, PdfTtfFontData> familyCache = null;
-    private static Dictionary<string, bool> familyTried = null;
-    private static Dictionary<string, PdfTtfRunResolver> resolverCache = null;
+    private static PdfTtfFontData[] defaultFonts = new PdfTtfFontData[0];
+    private static Dictionary<string, PdfTtfFontData> familyCache = new Dictionary<string, PdfTtfFontData>();
+    private static Dictionary<string, bool> familyTried = new Dictionary<string, bool>();
+    private static Dictionary<string, PdfTtfRunResolver> resolverCache = new Dictionary<string, PdfTtfRunResolver>();
 
     static void EnsureFamilyCache() {
-        if (PdfTtfRegistry.familyCache == null) {
-            PdfTtfRegistry.familyCache = new Dictionary<string, PdfTtfFontData>();
-            PdfTtfRegistry.familyTried = new Dictionary<string, bool>();
-        }
     }
 
     public static string NormalizeFamily(string raw) {
@@ -421,7 +417,7 @@ public static class PdfTtfRegistry {
         return new string[0];
     }
 
-    public static PdfTtfFontData LoadFamilyVariant(string normFam, bool bold, bool italic) {
+    public static PdfTtfFontData? LoadFamilyVariant(string normFam, bool bold, bool italic) {
         if (normFam == null || normFam == "") { return null; }
         string key = normFam + "|" + (bold ? "B" : "") + (italic ? "I" : "");
         lock (PdfTtfRegistry.registryLock) {
@@ -432,7 +428,7 @@ public static class PdfTtfRegistry {
         }
         string psFallback = "";
         string[] paths = PdfTtfRegistry.FamilyCandidatePaths(normFam, bold, italic, out psFallback);
-        PdfTtfFontData loaded = paths.Length > 0 ? PdfTtfRegistry.LoadFirstExisting(paths, psFallback) : null;
+        PdfTtfFontData? loaded = paths.Length > 0 ? PdfTtfRegistry.LoadFirstExisting(paths, psFallback) : null;
         lock (PdfTtfRegistry.registryLock) {
             PdfTtfRegistry.EnsureFamilyCache();
             if (PdfTtfRegistry.familyTried.ContainsKey(key)) {
@@ -446,12 +442,12 @@ public static class PdfTtfRegistry {
         }
     }
 
-    static PdfTtfFontData TryResolveInFamily(string normFam, int cp, bool bold, bool italic, out bool synthBold) {
+    static PdfTtfFontData? TryResolveInFamily(string normFam, int cp, bool bold, bool italic, out bool synthBold) {
         synthBold = false;
         if (normFam == null || normFam == "") { return null; }
         if (PdfTtfRegistry.IsCjkFamily(normFam)) {
             if (bold) {
-                PdfTtfFontData fb = PdfTtfRegistry.LoadFamilyVariant(normFam, true, false);
+                PdfTtfFontData? fb = PdfTtfRegistry.LoadFamilyVariant(normFam, true, false);
                 if (fb != null && fb.LookupGid(cp) != 0) {
                     if (normFam == "msyh" || normFam == "dengxian") {
                         return fb;
@@ -460,7 +456,7 @@ public static class PdfTtfRegistry {
                     return fb;
                 }
             }
-            PdfTtfFontData fr = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
+            PdfTtfFontData? fr = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
             if (fr != null && fr.LookupGid(cp) != 0) {
                 synthBold = bold && !fr.isBold;
                 return fr;
@@ -468,38 +464,38 @@ public static class PdfTtfRegistry {
             return null;
         }
         if (bold && italic) {
-            PdfTtfFontData fbi = PdfTtfRegistry.LoadFamilyVariant(normFam, true, true);
+            PdfTtfFontData? fbi = PdfTtfRegistry.LoadFamilyVariant(normFam, true, true);
             if (fbi != null && fbi.LookupGid(cp) != 0) { return fbi; }
-            PdfTtfFontData fb = PdfTtfRegistry.LoadFamilyVariant(normFam, true, false);
+            PdfTtfFontData? fb = PdfTtfRegistry.LoadFamilyVariant(normFam, true, false);
             if (fb != null && fb.LookupGid(cp) != 0) { return fb; }
-            PdfTtfFontData fi = PdfTtfRegistry.LoadFamilyVariant(normFam, false, true);
+            PdfTtfFontData? fi = PdfTtfRegistry.LoadFamilyVariant(normFam, false, true);
             if (fi != null && fi.LookupGid(cp) != 0) { synthBold = true; return fi; }
-            PdfTtfFontData fr = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
+            PdfTtfFontData? fr = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
             if (fr != null && fr.LookupGid(cp) != 0) { synthBold = true; return fr; }
             return null;
         }
         if (bold) {
-            PdfTtfFontData fb = PdfTtfRegistry.LoadFamilyVariant(normFam, true, false);
+            PdfTtfFontData? fb = PdfTtfRegistry.LoadFamilyVariant(normFam, true, false);
             if (fb != null && fb.LookupGid(cp) != 0) { return fb; }
-            PdfTtfFontData fr = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
+            PdfTtfFontData? fr = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
             if (fr != null && fr.LookupGid(cp) != 0) { synthBold = true; return fr; }
             return null;
         }
         if (italic) {
-            PdfTtfFontData fi = PdfTtfRegistry.LoadFamilyVariant(normFam, false, true);
+            PdfTtfFontData? fi = PdfTtfRegistry.LoadFamilyVariant(normFam, false, true);
             if (fi != null && fi.LookupGid(cp) != 0) { return fi; }
-            PdfTtfFontData fr = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
+            PdfTtfFontData? fr = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
             if (fr != null && fr.LookupGid(cp) != 0) { return fr; }
             return null;
         }
-        PdfTtfFontData f0 = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
+        PdfTtfFontData? f0 = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
         if (f0 != null && f0.LookupGid(cp) != 0) { return f0; }
         return null;
     }
 
     // 按请求字体族（西文 + 东亚）解析最匹配的 TrueType 字体；找不到时优雅回落默认 6 槽字体。
     // 返回 null 表示系统无可用 TTF，需回落 Type1/STSong（通过 fallbackSlot: -1=Type1, -2=STSong）。
-    public static PdfTtfFontData ResolveFont(string latinFamily, string eastAsiaFamily, int cp,
+    public static PdfTtfFontData? ResolveFont(string latinFamily, string eastAsiaFamily, int cp,
         bool bold, bool italic, out bool syntheticBold, out int fallbackSlot) {
         syntheticBold = false;
         fallbackSlot = (cp >= 32 && cp <= 126) ? -1 : -2;
@@ -512,25 +508,25 @@ public static class PdfTtfRegistry {
 
         if (isAsciiOrNarrow) {
             if (normLat != "" && !PdfTtfRegistry.IsCjkFamily(normLat)) {
-                PdfTtfFontData f = PdfTtfRegistry.TryResolveInFamily(normLat, cp, bold, italic, out syntheticBold);
+                PdfTtfFontData? f = PdfTtfRegistry.TryResolveInFamily(normLat, cp, bold, italic, out syntheticBold);
                 if (f != null) { return f; }
             }
             if (normLat != "" && PdfTtfRegistry.IsCjkFamily(normLat) && normEa == "") {
                 // 单一字体名（如 Excel 设了 "宋体" / "微软雅黑"）同时覆盖西文
-                PdfTtfFontData f = PdfTtfRegistry.TryResolveInFamily(normLat, cp, bold, italic, out syntheticBold);
+                PdfTtfFontData? f = PdfTtfRegistry.TryResolveInFamily(normLat, cp, bold, italic, out syntheticBold);
                 if (f != null) { return f; }
             }
         } else {
             if (normEa != "") {
-                PdfTtfFontData f = PdfTtfRegistry.TryResolveInFamily(normEa, cp, bold, italic, out syntheticBold);
+                PdfTtfFontData? f = PdfTtfRegistry.TryResolveInFamily(normEa, cp, bold, italic, out syntheticBold);
                 if (f != null) { return f; }
             }
             if (normLat != "" && PdfTtfRegistry.IsCjkFamily(normLat)) {
-                PdfTtfFontData f = PdfTtfRegistry.TryResolveInFamily(normLat, cp, bold, italic, out syntheticBold);
+                PdfTtfFontData? f = PdfTtfRegistry.TryResolveInFamily(normLat, cp, bold, italic, out syntheticBold);
                 if (f != null) { return f; }
             }
             if (isCjkNarrowPunct && normLat != "") {
-                PdfTtfFontData f = PdfTtfRegistry.TryResolveInFamily(normLat, cp, bold, italic, out syntheticBold);
+                PdfTtfFontData? f = PdfTtfRegistry.TryResolveInFamily(normLat, cp, bold, italic, out syntheticBold);
                 if (f != null) { return f; }
             }
         }
@@ -553,18 +549,22 @@ public static class PdfTtfRegistry {
 
             // 按平台优先探测系统 TrueType / TTC 字体；全部缺失则逐项为 null，优雅回退 Type1 / STSong
             #if WINDOWS
-            arr[0] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            PdfTtfFontData? lf0 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "C:\\Windows\\Fonts\\arial.ttf"
             }, "ArialMT");
-            arr[1] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            if (lf0 != null) { arr[0] = lf0; }
+            PdfTtfFontData? lf1 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "C:\\Windows\\Fonts\\arialbd.ttf"
             }, "Arial-BoldMT");
-            arr[2] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            if (lf1 != null) { arr[1] = lf1; }
+            PdfTtfFontData? lf2 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "C:\\Windows\\Fonts\\ariali.ttf"
             }, "Arial-ItalicMT");
-            arr[3] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            if (lf2 != null) { arr[2] = lf2; }
+            PdfTtfFontData? lf3 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "C:\\Windows\\Fonts\\arialbi.ttf"
             }, "Arial-BoldItalicMT");
+            if (lf3 != null) { arr[3] = lf3; }
 
             string[] cjkCandidates = new string[] {
                 "C:\\Windows\\Fonts\\Deng.ttf",
@@ -574,23 +574,27 @@ public static class PdfTtfRegistry {
                 "C:\\Windows\\Fonts\\simfang.ttf"
             };
             #elif MACOS
-            arr[0] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            PdfTtfFontData? lf0 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "/System/Library/Fonts/Supplemental/Arial.ttf",
                 "/Library/Fonts/Arial.ttf",
                 "/System/Library/Fonts/Helvetica.ttc"
             }, "ArialMT");
-            arr[1] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            if (lf0 != null) { arr[0] = lf0; }
+            PdfTtfFontData? lf1 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
                 "/Library/Fonts/Arial Bold.ttf"
             }, "Arial-BoldMT");
-            arr[2] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            if (lf1 != null) { arr[1] = lf1; }
+            PdfTtfFontData? lf2 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "/System/Library/Fonts/Supplemental/Arial Italic.ttf",
                 "/Library/Fonts/Arial Italic.ttf"
             }, "Arial-ItalicMT");
-            arr[3] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            if (lf2 != null) { arr[2] = lf2; }
+            PdfTtfFontData? lf3 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
                 "/Library/Fonts/Arial Bold Italic.ttf"
             }, "Arial-BoldItalicMT");
+            if (lf3 != null) { arr[3] = lf3; }
 
             string[] cjkCandidates = new string[] {
                 "/System/Library/Fonts/PingFang.ttc",
@@ -601,32 +605,36 @@ public static class PdfTtfRegistry {
                 "/Library/Fonts/Arial Unicode.ttf"
             };
             #else
-            arr[0] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            PdfTtfFontData? lf0 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
                 "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                 "/usr/share/fonts/TTF/DejaVuSans.ttf",
                 "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"
             }, "ArialMT");
-            arr[1] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            if (lf0 != null) { arr[0] = lf0; }
+            PdfTtfFontData? lf1 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
                 "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                 "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
                 "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
             }, "Arial-BoldMT");
-            arr[2] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            if (lf1 != null) { arr[1] = lf1; }
+            PdfTtfFontData? lf2 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf",
                 "/usr/share/fonts/liberation/LiberationSans-Italic.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
                 "/usr/share/fonts/TTF/DejaVuSans-Oblique.ttf"
             }, "Arial-ItalicMT");
-            arr[3] = PdfTtfRegistry.LoadFirstExisting(new string[] {
+            if (lf2 != null) { arr[2] = lf2; }
+            PdfTtfFontData? lf3 = PdfTtfRegistry.LoadFirstExisting(new string[] {
                 "/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
                 "/usr/share/fonts/liberation/LiberationSans-BoldItalic.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
                 "/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf"
             }, "Arial-BoldItalicMT");
+            if (lf3 != null) { arr[3] = lf3; }
 
             string[] cjkCandidates = new string[] {
                 "/usr/share/fonts/truetype/noto/NotoSansSC-Regular.ttf",
@@ -642,7 +650,7 @@ public static class PdfTtfRegistry {
 
             string cjkPath = "";
             for (int i = 0; i < cjkCandidates.Length; i = i + 1) {
-                PdfTtfFontData loaded = PdfTtfFontData.LoadFromFile(cjkCandidates[i], "ZanCJK");
+                PdfTtfFontData? loaded = PdfTtfFontData.LoadFromFile(cjkCandidates[i], "ZanCJK");
                 if (loaded != null) {
                     arr[4] = loaded;
                     cjkPath = cjkCandidates[i];
@@ -650,15 +658,17 @@ public static class PdfTtfRegistry {
                 }
             }
 
+            PdfTtfFontData? cjkBold = null;
             if (cjkPath == "C:\\Windows\\Fonts\\Deng.ttf") {
-                arr[5] = PdfTtfFontData.LoadFromFile("C:\\Windows\\Fonts\\Dengb.ttf", "DengXian-Bold");
+                cjkBold = PdfTtfFontData.LoadFromFile("C:\\Windows\\Fonts\\Dengb.ttf", "DengXian-Bold");
             } else if (cjkPath == "C:\\Windows\\Fonts\\msyh.ttc") {
-                arr[5] = PdfTtfFontData.LoadFromFile("C:\\Windows\\Fonts\\msyhbd.ttc", "MicrosoftYaHei-Bold");
+                cjkBold = PdfTtfFontData.LoadFromFile("C:\\Windows\\Fonts\\msyhbd.ttc", "MicrosoftYaHei-Bold");
             } else if (cjkPath == "/System/Library/Fonts/STHeiti Light.ttc") {
-                arr[5] = PdfTtfFontData.LoadFromFile("/System/Library/Fonts/STHeiti Medium.ttc", "STHeitiSC-Medium");
+                cjkBold = PdfTtfFontData.LoadFromFile("/System/Library/Fonts/STHeiti Medium.ttc", "STHeitiSC-Medium");
             } else if (cjkPath == "/usr/share/fonts/truetype/noto/NotoSansSC-Regular.ttf") {
-                arr[5] = PdfTtfFontData.LoadFromFile("/usr/share/fonts/truetype/noto/NotoSansSC-Bold.ttf", "NotoSansSC-Bold");
+                cjkBold = PdfTtfFontData.LoadFromFile("/usr/share/fonts/truetype/noto/NotoSansSC-Bold.ttf", "NotoSansSC-Bold");
             }
+            if (cjkBold != null) { arr[5] = cjkBold; }
 
             PdfTtfRegistry.defaultFonts = arr;
         }
@@ -689,9 +699,9 @@ public static class PdfTtfRegistry {
     }
     #endif
 
-    static PdfTtfFontData LoadFirstExisting(string[] paths, string fallbackName) {
+    static PdfTtfFontData? LoadFirstExisting(string[] paths, string fallbackName) {
         for (int i = 0; i < paths.Length; i = i + 1) {
-            PdfTtfFontData f = PdfTtfFontData.LoadFromFile(paths[i], fallbackName);
+            PdfTtfFontData? f = PdfTtfFontData.LoadFromFile(paths[i], fallbackName);
             if (f != null) { return f; }
         }
         return null;
@@ -759,18 +769,15 @@ public static class PdfTtfRegistry {
         string normEa = PdfTtfRegistry.NormalizeFamily(eastAsiaFamily);
         string key = normLat + "|" + normEa + "|" + (bold ? "B" : "") + (italic ? "I" : "");
         lock (PdfTtfRegistry.registryLock) {
-            if (PdfTtfRegistry.resolverCache == null) {
-                PdfTtfRegistry.resolverCache = new Dictionary<string, PdfTtfRunResolver>();
-            }
-            PdfTtfRunResolver cached = null;
-            if (PdfTtfRegistry.resolverCache.TryGetValue(key, out cached) && cached != null) {
+            PdfTtfRunResolver cached;
+            if (PdfTtfRegistry.resolverCache.TryGetValue(key, out cached)) {
                 return cached;
             }
         }
         PdfTtfRunResolver created = new PdfTtfRunResolver(normLat, normEa, bold, italic);
         lock (PdfTtfRegistry.registryLock) {
-            PdfTtfRunResolver existing = null;
-            if (PdfTtfRegistry.resolverCache.TryGetValue(key, out existing) && existing != null) {
+            PdfTtfRunResolver existing;
+            if (PdfTtfRegistry.resolverCache.TryGetValue(key, out existing)) {
                 return existing;
             }
             if (PdfTtfRegistry.resolverCache.Count < 256) {
@@ -781,10 +788,10 @@ public static class PdfTtfRegistry {
     }
 
     public static void PreloadFamilyChain(string normFam, bool bold, bool italic,
-        out PdfTtfFontData f0, out bool sb0,
-        out PdfTtfFontData f1, out bool sb1,
-        out PdfTtfFontData f2, out bool sb2,
-        out PdfTtfFontData f3, out bool sb3) {
+        out PdfTtfFontData? f0, out bool sb0,
+        out PdfTtfFontData? f1, out bool sb1,
+        out PdfTtfFontData? f2, out bool sb2,
+        out PdfTtfFontData? f3, out bool sb3) {
         f0 = null; sb0 = false;
         f1 = null; sb1 = false;
         f2 = null; sb2 = false;
@@ -792,13 +799,13 @@ public static class PdfTtfRegistry {
         if (normFam == null || normFam == "") { return; }
         if (PdfTtfRegistry.IsCjkFamily(normFam)) {
             if (bold) {
-                PdfTtfFontData fb = PdfTtfRegistry.LoadFamilyVariant(normFam, true, false);
+                PdfTtfFontData? fb = PdfTtfRegistry.LoadFamilyVariant(normFam, true, false);
                 if (fb != null) {
                     f0 = fb;
                     sb0 = (normFam != "msyh" && normFam != "dengxian") && !fb.isBold;
                 }
             }
-            PdfTtfFontData fr = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
+            PdfTtfFontData? fr = PdfTtfRegistry.LoadFamilyVariant(normFam, false, false);
             if (fr != null) {
                 if (f0 == null) { f0 = fr; sb0 = bold && !fr.isBold; }
                 else if (fr != f0) { f1 = fr; sb1 = bold && !fr.isBold; }
@@ -821,7 +828,7 @@ public static class PdfTtfRegistry {
         }
     }
 
-    public static PdfTtfFontData ResolveDefaultWithGid(PdfTtfFontData[] fonts, int cp, bool bold, bool italic,
+    public static PdfTtfFontData? ResolveDefaultWithGid(PdfTtfFontData[] fonts, int cp, bool bold, bool italic,
         out int outGid, out bool syntheticBold, out int fallbackSlot) {
         outGid = 0;
         syntheticBold = false;

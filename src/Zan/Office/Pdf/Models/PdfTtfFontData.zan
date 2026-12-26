@@ -62,10 +62,10 @@ public class PdfTtfFontData {
 
     // 惰性只读 SFNT 表缓存（单字体实例跨多次 PDF 导出共享，消除每次 ToBytes 重复读盘与数 MB 临时分配）
     private bool subsetTablesCached;
-    private byte[] cachedGlyf;
-    private byte[] cachedCvt;
-    private byte[] cachedFpgm;
-    private byte[] cachedPrep;
+    private byte[]? cachedGlyf;
+    private byte[]? cachedCvt;
+    private byte[]? cachedFpgm;
+    private byte[]? cachedPrep;
     private long cachedCvtCsum;
     private long cachedFpgmCsum;
     private long cachedPrepCsum;
@@ -86,9 +86,23 @@ public class PdfTtfFontData {
         this.capHeight = 700;
         this.isItalic = false;
         this.isBold = false;
+        this.headBytes = new byte[0];
+        this.hheaBytes = new byte[0];
+        this.maxpBytes = new byte[0];
+        this.advanceWidths = new int[0];
+        this.lsbs = new int[0];
+        this.locaOffsets = new long[0];
+        this.f12Start = new int[0];
+        this.f12End = new int[0];
+        this.f12StartGid = new int[0];
         this.f12Count = 0;
+        this.cmapBytes = new byte[0];
         this.f4SubOffset = 0;
         this.f4SegCount = 0;
+        this.f4Start = new int[0];
+        this.f4End = new int[0];
+        this.f4Delta = new int[0];
+        this.f4RangeOff = new int[0];
         this.asciiGids = new int[128];
         this.subsetTablesCached = false;
     }
@@ -97,28 +111,31 @@ public class PdfTtfFontData {
         if (this.subsetTablesCached) { return; }
         lock (this) {
             if (this.subsetTablesCached) { return; }
-            FileStream fs = null;
+            FileStream? fs = null;
             try {
                 fs = FileStream.OpenRead(this.filePath);
                 if (this.glyfTableLength > 0L && this.glyfTableLength <= 33554432L) {
                     this.cachedGlyf = PdfTtfFontData.ReadExact(fs, this.glyfTableOffset, (int)this.glyfTableLength);
                 }
                 if (this.cvtTableOffset > 0L && this.cvtTableLength > 0L && this.cvtTableLength <= 1048576L) {
-                    this.cachedCvt = PdfTtfFontData.ReadExact(fs, this.cvtTableOffset, (int)this.cvtTableLength);
-                    if (this.cachedCvt != null && this.cachedCvt.Length > 0) {
-                        this.cachedCvtCsum = PdfTtfFontData.CalcTableChecksum(this.cachedCvt);
+                    byte[]? cvt = PdfTtfFontData.ReadExact(fs, this.cvtTableOffset, (int)this.cvtTableLength);
+                    this.cachedCvt = cvt;
+                    if (cvt != null && cvt.Length > 0) {
+                        this.cachedCvtCsum = PdfTtfFontData.CalcTableChecksum(cvt);
                     }
                 }
                 if (this.fpgmTableOffset > 0L && this.fpgmTableLength > 0L && this.fpgmTableLength <= 1048576L) {
-                    this.cachedFpgm = PdfTtfFontData.ReadExact(fs, this.fpgmTableOffset, (int)this.fpgmTableLength);
-                    if (this.cachedFpgm != null && this.cachedFpgm.Length > 0) {
-                        this.cachedFpgmCsum = PdfTtfFontData.CalcTableChecksum(this.cachedFpgm);
+                    byte[]? fpgm = PdfTtfFontData.ReadExact(fs, this.fpgmTableOffset, (int)this.fpgmTableLength);
+                    this.cachedFpgm = fpgm;
+                    if (fpgm != null && fpgm.Length > 0) {
+                        this.cachedFpgmCsum = PdfTtfFontData.CalcTableChecksum(fpgm);
                     }
                 }
                 if (this.prepTableOffset > 0L && this.prepTableLength > 0L && this.prepTableLength <= 1048576L) {
-                    this.cachedPrep = PdfTtfFontData.ReadExact(fs, this.prepTableOffset, (int)this.prepTableLength);
-                    if (this.cachedPrep != null && this.cachedPrep.Length > 0) {
-                        this.cachedPrepCsum = PdfTtfFontData.CalcTableChecksum(this.cachedPrep);
+                    byte[]? prep = PdfTtfFontData.ReadExact(fs, this.prepTableOffset, (int)this.prepTableLength);
+                    this.cachedPrep = prep;
+                    if (prep != null && prep.Length > 0) {
+                        this.cachedPrepCsum = PdfTtfFontData.CalcTableChecksum(prep);
                     }
                 }
                 this.subsetTablesCached = true;
@@ -164,7 +181,7 @@ public class PdfTtfFontData {
         }
     }
 
-    internal byte[] BuildSubsetFromGids(List<int> seedGids, int initialMaxGid) {
+    internal byte[]? BuildSubsetFromGids(List<int> seedGids, int initialMaxGid) {
         if (seedGids == null) { return null; }
         int seedCount = seedGids.Count;
         int seenCap = 64;
@@ -206,10 +223,10 @@ public class PdfTtfFontData {
         return this.BuildSubsetCore(queue, qCount, qCap, seenSlots, seenCap, seenCount, maxGid);
     }
 
-    private byte[] BuildSubsetCore(int[] queue, int qCount, int qCap, int[] seenSlots, int seenCap, int seenCount, int maxGid) {
+    private byte[]? BuildSubsetCore(int[] queue, int qCount, int qCap, int[] seenSlots, int seenCap, int seenCount, int maxGid) {
         this.EnsureSubsetTablesCached();
-        byte[] allGlyf = this.cachedGlyf;
-        FileStream fs = null;
+        byte[]? allGlyf = this.cachedGlyf;
+        FileStream? fs = null;
         try {
             if (allGlyf == null) {
                 fs = FileStream.OpenRead(this.filePath);
@@ -227,7 +244,7 @@ public class PdfTtfFontData {
                 if (gLen > 262144L) {
                     return null;
                 }
-                byte[] compData = null;
+                byte[]? compData = null;
                 int compOff = 0;
                 int compLimit = 0;
                 if (allGlyf != null && gEnd <= (long)allGlyf.Length) {
@@ -237,17 +254,19 @@ public class PdfTtfFontData {
                 } else {
                     if (fs == null) { fs = FileStream.OpenRead(this.filePath); }
                     int readLen = (int)(gLen > 4096L ? 4096L : gLen);
-                    byte[] gHdr = PdfTtfFontData.ReadExact(fs, this.glyfTableOffset + gStart, readLen);
+                    byte[]? gHdr = PdfTtfFontData.ReadExact(fs, this.glyfTableOffset + gStart, readLen);
                     if (gHdr == null || gHdr.Length < 10) { continue; }
                     if (PdfTtfFontData.ReadI16(gHdr, 0) >= 0) { continue; }
                     compData = gHdr;
                     if (gLen > (long)readLen) {
-                        byte[] fullComp = PdfTtfFontData.ReadExact(fs, this.glyfTableOffset + gStart, (int)gLen);
+                        byte[]? fullComp = PdfTtfFontData.ReadExact(fs, this.glyfTableOffset + gStart, (int)gLen);
                         if (fullComp == null) { return null; }
                         compData = fullComp;
                     }
+                    if (compData == null) { continue; }
                     compLimit = compData.Length;
                 }
+                if (compData == null) { continue; }
                 int nContours = PdfTtfFontData.ReadI16(compData, compOff);
                 if (nContours >= 0) { continue; }
 
@@ -332,7 +351,7 @@ public class PdfTtfFontData {
                         Buffer.BlockCopy(allGlyf, (int)gStart, glyfOut, dstOff, (int)gLen);
                     } else {
                         if (fs == null) { fs = FileStream.OpenRead(this.filePath); }
-                        byte[] gBytes = PdfTtfFontData.ReadExact(fs, this.glyfTableOffset + gStart, (int)gLen);
+                        byte[]? gBytes = PdfTtfFontData.ReadExact(fs, this.glyfTableOffset + gStart, (int)gLen);
                         if (gBytes != null && gBytes.Length > 0) {
                             Buffer.BlockCopy(gBytes, 0, glyfOut, dstOff, gBytes.Length);
                         }
@@ -366,21 +385,21 @@ public class PdfTtfFontData {
             PdfTtfFontData.WriteU16(maxpOut, 4, subNumGlyphs);
 
             // 8. ISO 32000-1 Table 126：若原字体含 TrueType hinting 表（cvt / fpgm / prep），按严格 ASCII 字母序组装 SFNT
-            byte[] cvtOut = this.cachedCvt;
+            byte[]? cvtOut = this.cachedCvt;
             long cvtCsum = this.cachedCvtCsum;
             if (cvtOut == null && !this.subsetTablesCached && this.cvtTableOffset > 0L && this.cvtTableLength > 0L && this.cvtTableLength <= 1048576L) {
                 if (fs == null) { fs = FileStream.OpenRead(this.filePath); }
                 cvtOut = PdfTtfFontData.ReadExact(fs, this.cvtTableOffset, (int)this.cvtTableLength);
                 if (cvtOut != null && cvtOut.Length > 0) { cvtCsum = PdfTtfFontData.CalcTableChecksum(cvtOut); }
             }
-            byte[] fpgmOut = this.cachedFpgm;
+            byte[]? fpgmOut = this.cachedFpgm;
             long fpgmCsum = this.cachedFpgmCsum;
             if (fpgmOut == null && !this.subsetTablesCached && this.fpgmTableOffset > 0L && this.fpgmTableLength > 0L && this.fpgmTableLength <= 1048576L) {
                 if (fs == null) { fs = FileStream.OpenRead(this.filePath); }
                 fpgmOut = PdfTtfFontData.ReadExact(fs, this.fpgmTableOffset, (int)this.fpgmTableLength);
                 if (fpgmOut != null && fpgmOut.Length > 0) { fpgmCsum = PdfTtfFontData.CalcTableChecksum(fpgmOut); }
             }
-            byte[] prepOut = this.cachedPrep;
+            byte[]? prepOut = this.cachedPrep;
             long prepCsum = this.cachedPrepCsum;
             if (prepOut == null && !this.subsetTablesCached && this.prepTableOffset > 0L && this.prepTableLength > 0L && this.prepTableLength <= 1048576L) {
                 if (fs == null) { fs = FileStream.OpenRead(this.filePath); }
@@ -470,15 +489,16 @@ public class PdfTtfFontData {
         }
     }
 
-    public static PdfTtfFontData LoadFromFile(string path, string fallbackPsName) {
+    public static PdfTtfFontData? LoadFromFile(string path, string fallbackPsName) {
         if (path == null || path == "" || !File.Exists(path)) { return null; }
-        FileStream fs = null;
+        FileStream? fs = null;
         try {
-            fs = FileStream.OpenRead(path);
-            long fileLen = fs.Length();
+            FileStream opened = FileStream.OpenRead(path);
+            fs = opened;
+            long fileLen = opened.Length();
             if (fileLen < 64L) { return null; }
 
-            byte[] hdr = PdfTtfFontData.ReadExact(fs, 0L, 12);
+            byte[]? hdr = PdfTtfFontData.ReadExact(fs, 0L, 12);
             if (hdr == null) { return null; }
             long sfntOff = 0L;
             long sfntVer = PdfTtfFontData.ReadU32(hdr, 0);
@@ -486,13 +506,13 @@ public class PdfTtfFontData {
             if (sfntVer == 0x74746366L) {
                 long numFonts = PdfTtfFontData.ReadU32(hdr, 8);
                 if (numFonts <= 0L || numFonts > 64L) { return null; }
-                byte[] ttcOffs = PdfTtfFontData.ReadExact(fs, 12L, (int)(numFonts * 4L));
+                byte[]? ttcOffs = PdfTtfFontData.ReadExact(fs, 12L, (int)(numFonts * 4L));
                 if (ttcOffs == null) { return null; }
                 bool foundSub = false;
                 for (int fi = 0; fi < (int)numFonts; fi = fi + 1) {
                     long candOff = PdfTtfFontData.ReadU32(ttcOffs, fi * 4);
                     if (candOff < 12L || candOff + 12L > fileLen) { continue; }
-                    byte[] subHdr = PdfTtfFontData.ReadExact(fs, candOff, 12);
+                    byte[]? subHdr = PdfTtfFontData.ReadExact(fs, candOff, 12);
                     if (subHdr == null) { continue; }
                     long subVer = PdfTtfFontData.ReadU32(subHdr, 0);
                     if (subVer == 0x00010000L || subVer == 0x74727565L) {
@@ -509,7 +529,7 @@ public class PdfTtfFontData {
             int numTables = PdfTtfFontData.ReadU16(hdr, 4);
             if (numTables < 6 || numTables > 256) { return null; }
 
-            byte[] dirBytes = PdfTtfFontData.ReadExact(fs, sfntOff + 12L, numTables * 16);
+            byte[]? dirBytes = PdfTtfFontData.ReadExact(fs, sfntOff + 12L, numTables * 16);
             if (dirBytes == null) { return null; }
 
             long headOff = 0L; long headLen = 0L;
@@ -567,8 +587,9 @@ public class PdfTtfFontData {
             f.prepTableLength = prepLen;
 
             // head (54 bytes)
-            f.headBytes = PdfTtfFontData.ReadExact(fs, headOff, 54);
-            if (f.headBytes == null) { return null; }
+            byte[]? headBuf = PdfTtfFontData.ReadExact(fs, headOff, 54);
+            if (headBuf == null) { return null; }
+            f.headBytes = headBuf;
             f.unitsPerEm = PdfTtfFontData.ReadU16(f.headBytes, 18);
             if (f.unitsPerEm <= 0) { return null; }
             f.xMin = PdfTtfFontData.ReadI16(f.headBytes, 36);
@@ -582,16 +603,18 @@ public class PdfTtfFontData {
             if (f.indexToLocFormat != 0 && f.indexToLocFormat != 1) { return null; }
 
             // hhea (36 bytes)
-            f.hheaBytes = PdfTtfFontData.ReadExact(fs, hheaOff, 36);
-            if (f.hheaBytes == null) { return null; }
+            byte[]? hheaBuf = PdfTtfFontData.ReadExact(fs, hheaOff, 36);
+            if (hheaBuf == null) { return null; }
+            f.hheaBytes = hheaBuf;
             f.ascender = PdfTtfFontData.ReadI16(f.hheaBytes, 4);
             f.descender = PdfTtfFontData.ReadI16(f.hheaBytes, 6);
             f.numberOfHMetrics = PdfTtfFontData.ReadU16(f.hheaBytes, 34);
 
             // maxp
             int maxpCopyLen = (int)(maxpLen > 32L ? 32L : maxpLen);
-            f.maxpBytes = PdfTtfFontData.ReadExact(fs, maxpOff, maxpCopyLen);
-            if (f.maxpBytes == null || f.maxpBytes.Length < 6) { return null; }
+            byte[]? maxpBuf = PdfTtfFontData.ReadExact(fs, maxpOff, maxpCopyLen);
+            if (maxpBuf == null || maxpBuf.Length < 6) { return null; }
+            f.maxpBytes = maxpBuf;
             f.numGlyphs = PdfTtfFontData.ReadU16(f.maxpBytes, 4);
             if (f.numGlyphs <= 0 || f.numberOfHMetrics <= 0 || f.numberOfHMetrics > f.numGlyphs) {
                 return null;
@@ -601,7 +624,7 @@ public class PdfTtfFontData {
             f.capHeight = (f.ascender * 70) / 100;
             if (os2Len >= 78L) {
                 int os2ReadLen = (int)(os2Len > 96L ? 96L : os2Len);
-                byte[] os2 = PdfTtfFontData.ReadExact(fs, os2Off, os2ReadLen);
+                byte[]? os2 = PdfTtfFontData.ReadExact(fs, os2Off, os2ReadLen);
                 if (os2 != null && os2.Length >= 78) {
                     int up = PdfTtfFontData.ReadU16(os2, 74);
                     int down = PdfTtfFontData.ReadU16(os2, 76);
@@ -617,7 +640,7 @@ public class PdfTtfFontData {
 
             // name (可选：提取 PostScript 名称 nameID=6)
             if (nameLen >= 6L && nameLen <= 2097152L) {
-                byte[] nameData = PdfTtfFontData.ReadExact(fs, nameOff, (int)nameLen);
+                byte[]? nameData = PdfTtfFontData.ReadExact(fs, nameOff, (int)nameLen);
                 if (nameData != null) {
                     string ps = PdfTtfFontData.ParsePostScriptName(nameData);
                     if (ps != "") { f.psName = ps; }
@@ -625,7 +648,7 @@ public class PdfTtfFontData {
             }
 
             // hmtx
-            byte[] hmtxData = PdfTtfFontData.ReadExact(fs, hmtxOff, (int)hmtxLen);
+            byte[]? hmtxData = PdfTtfFontData.ReadExact(fs, hmtxOff, (int)hmtxLen);
             if (hmtxData == null) { return null; }
             int expectedHmtx = f.numberOfHMetrics * 4 + (f.numGlyphs - f.numberOfHMetrics) * 2;
             if (hmtxData.Length < expectedHmtx) { return null; }
@@ -646,7 +669,7 @@ public class PdfTtfFontData {
             }
 
             // loca
-            byte[] locaData = PdfTtfFontData.ReadExact(fs, locaOff, (int)locaLen);
+            byte[]? locaData = PdfTtfFontData.ReadExact(fs, locaOff, (int)locaLen);
             if (locaData == null) { return null; }
             int needLocaEntries = f.numGlyphs + 1;
             if (f.indexToLocFormat == 0) {
@@ -669,7 +692,7 @@ public class PdfTtfFontData {
             }
 
             // cmap
-            byte[] cmapData = PdfTtfFontData.ReadExact(fs, cmapOff, (int)cmapLen);
+            byte[]? cmapData = PdfTtfFontData.ReadExact(fs, cmapOff, (int)cmapLen);
             if (cmapData == null || !f.ParseCmap(cmapData)) { return null; }
 
             // 预填充 ASCII 0..127 缓存
@@ -866,7 +889,7 @@ public class PdfTtfFontData {
     //   - 递归闭合复合字形（glyf numberOfContours < 0）引用的全部组件 GID；
     //   - 保持原始 GID 编号（0..maxUsedGid），未用字形置零长度（loca 相邻偏移相等）；
     //   - 写出标准 6 表 TTF（glyf / head / hhea / hmtx / loca / maxp）含校验和与 head.checkSumAdjustment。
-    public byte[] BuildSubset(bool[] usedFlagsInput, int initialMaxGid) {
+    public byte[]? BuildSubset(bool[] usedFlagsInput, int initialMaxGid) {
         if (usedFlagsInput == null || usedFlagsInput.Length < this.numGlyphs) { return null; }
         List<int> seeds = new List<int>(64);
         seeds.Add(0);
@@ -880,9 +903,9 @@ public class PdfTtfFontData {
 
     // ---- 静态二进制读写与名称解析辅助 ----
 
-    static byte[] ReadExact(FileStream fs, long offset, int count) {
+    static byte[]? ReadExact(FileStream? fs, long offset, int count) {
         if (count <= 0) { return new byte[0]; }
-        if (fs.Seek(offset, 0) < 0L) { return null; }
+        if (fs == null || fs.Seek(offset, 0) < 0L) { return null; }
         byte[] buf = new byte[count];
         int got = 0;
         while (got < count) {
