@@ -20,6 +20,22 @@ class Program {
         }
     }
 
+    static bool ContainsAscii(byte[] data, string needle) {
+        if (data == null || needle == null || needle.Length == 0 || data.Length < needle.Length) { return false; }
+        int nlen = needle.Length;
+        int limit = data.Length - nlen;
+        byte first = (byte)(needle[0] & 255);
+        for (int i = 0; i <= limit; i = i + 1) {
+            if (data[i] != first) { continue; }
+            bool ok = true;
+            for (int j = 1; j < nlen; j = j + 1) {
+                if (data[i + j] != (byte)(needle[j] & 255)) { ok = false; break; }
+            }
+            if (ok) { return true; }
+        }
+        return false;
+    }
+
     static int Number(string s, int pos) {
         int n = 0;
         while (pos >= 0 && pos < s.Length && s[pos] >= 48 && s[pos] <= 57) {
@@ -256,9 +272,8 @@ class Program {
         PdfExportResult res;
         byte[] pdf = DocxPdfExporter.ExportToBytes(doc, out res);
         Check(res.ok && res.pageCount >= 1 && ValidOffsets(pdf), "word parity pdf valid");
-        string full = Encoding.GetString(pdf);
         string s0 = PageStream(pdf, 0);
-        Check(full.Contains("/Type /Outlines"), "word outlineLvl bookmark");
+        Check(ContainsAscii(pdf, "/Type /Outlines"), "word outlineLvl bookmark");
         Check(s0.Contains(" Tm"), "word vertical cell text matrix");
 
         DocDocument docCaps = new DocDocument();
