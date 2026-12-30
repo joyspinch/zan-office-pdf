@@ -1,11 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Zan.Drawing.Imaging.Codecs;
-using System.IO;
-using System.Text;
-using Zan.IO.Compression;
-using Zan.Pdf;
-using Zan.Office.Core;
 namespace Zan.Office.Pdf;
 
 // 单页内容流累加器（内部使用，坐标为左上角原点 pt，y 向下）。

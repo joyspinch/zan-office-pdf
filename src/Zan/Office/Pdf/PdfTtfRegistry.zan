@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Zan.IO.Compression;
 using Zan.TextLayout;
 
 namespace Zan.Office.Pdf;

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Zan.Drawing.Imaging.Codecs;
-using System.IO;
 using System.Text;
 using Zan.IO.Compression;
 using Zan.Pdf;

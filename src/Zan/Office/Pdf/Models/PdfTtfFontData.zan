@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Zan.IO.Compression;
-using Zan.TextLayout;
 namespace Zan.Office.Pdf;
 
 // 只读 TrueType (.ttf) 解析结果：可被多个 PdfCanvas 共享，不含可变使用态。

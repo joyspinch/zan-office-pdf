@@ -451,20 +451,7 @@ public static partial class DocxPdfExporter {
         // 顺序先画背景图，再布置首张环绕图。纯文本段落只需检查一次 runs。
         bool hasForegroundImages = false;
         bool hasShapes = false;
-        DocRun? wrapCandidate = null;
-        for (int ri = 0; ri < p.runs.Count; ri++) {
-            DocRun r = p.runs[ri];
-            if (r.IsShape()) { hasShapes = true; }
-            if (r.imageRid == null || r.imageRid.Length == 0) { continue; }
-            if (r.imgWrapMode == "behindText") {
-                DocxPdfExporter.DrawAnchoredImage(canvas, doc, r, flow, paraStartPageIdx, paraStartColX, paraStartY);
-            } else {
-                hasForegroundImages = true;
-                if (wrapCandidate == null && (r.imgWrapMode == "square" || r.imgWrapMode == "tight")) {
-                    wrapCandidate = r;
-                }
-            }
-        }
+        DocRun? wrapCandidate = ScanParagraphRunsAndDrawBehindText(canvas, doc, p, flow, paraStartPageIdx, paraStartColX, paraStartY, out hasForegroundImages, out hasShapes);
 
         // 2) 检查是否存在四周/紧密环绕图片（square / tight）。
         DocRun? wrapRun = null;
@@ -734,4 +721,26 @@ public static partial class DocxPdfExporter {
         flow.previousAfter = afterPt;
     }
 
+
+    private static DocRun? ScanParagraphRunsAndDrawBehindText(PdfCanvas canvas, DocDocument doc, DocParagraph p,
+        DocPdfFlowState flow, int paraStartPageIdx, double paraStartColX, double paraStartY,
+        out bool hasForegroundImages, out bool hasShapes) {
+        hasForegroundImages = false;
+        hasShapes = false;
+        DocRun? wrapCandidate = null;
+        for (int ri = 0; ri < p.runs.Count; ri++) {
+            DocRun r = p.runs[ri];
+            if (r.IsShape()) { hasShapes = true; }
+            if (r.imageRid == null || r.imageRid.Length == 0) { continue; }
+            if (r.imgWrapMode == "behindText") {
+                DocxPdfExporter.DrawAnchoredImage(canvas, doc, r, flow, paraStartPageIdx, paraStartColX, paraStartY);
+            } else {
+                hasForegroundImages = true;
+                if (wrapCandidate == null && (r.imgWrapMode == "square" || r.imgWrapMode == "tight")) {
+                    wrapCandidate = r;
+                }
+            }
+        }
+        return wrapCandidate;
+    }
 }

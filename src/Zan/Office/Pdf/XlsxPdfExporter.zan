@@ -5,7 +5,6 @@ using Zan.Office.Core;
 using Zan.Office.Format;
 using Zan.Xlsx.Formula;
 using Zan.TextLayout;
-using Zan.Xlsx;
 
 namespace Zan.Office.Pdf;
 
@@ -54,7 +53,7 @@ class XlsxPdfTile {
 }
 
 // 表格（Workbook / Sheet）→ PDF 导出器（纯 headless）。
-public static class XlsxPdfExporter {
+public static partial class XlsxPdfExporter {
     public const double MarginH = 32.0;
     public const double MarginTop = 36.0;
     public const double MarginBottom = 34.0;
@@ -638,22 +637,16 @@ public static class XlsxPdfExporter {
         return "[" + addr + "] " + body;
     }
 
-    static void RenderCommentsPage(PdfCanvas canvas, Workbook wb, Sheet sh, List<CellComment> comments,
-        int startIdx, int endIdx,
-        double pageW, double pageH, double marginL, double marginR, double marginT,
-        double contentW, double contentH, int seq, int totalPages, string watermarkText) {
-        canvas.AddPage(pageW, pageH);
-        double gridX = marginL;
-        double gridY = marginT + XlsxPdfExporter.HeaderGap;
-        bool bw = sh != null && sh.blackAndWhite;
-
+    static void DrawSheetHeader(PdfCanvas canvas, Workbook wb, Sheet sh,
+        double gridX, double pageW, double pageH, double marginR, double contentW,
+        int seq, int totalPages, bool isFirstTile, bool bw) {
         double hdrDistPt = (sh != null && sh.marginHeaderIn >= 0.0) ? (sh.marginHeaderIn * 72.0) : 21.6;
         if (hdrDistPt < 4.0) { hdrDistPt = 4.0; }
         if (hdrDistPt > pageH * 0.35) { hdrDistPt = pageH * 0.35; }
         double hdrBaseY = hdrDistPt + 8.0;
-        bool useCustomHdr = sh.HasAnyPrintHeader();
+        bool useCustomHdr = sh.HasAnyPrintHeader() || (sh.headerFooterDifferentFirst && isFirstTile);
         if (useCustomHdr) {
-            string effHdr = sh.EffectivePrintHeader(false, seq);
+            string effHdr = sh.EffectivePrintHeader(isFirstTile, seq);
             if (effHdr.Length > 0) {
                 string hL = "";
                 string hC = "";
@@ -683,6 +676,76 @@ public static class XlsxPdfExporter {
             canvas.DrawTextRun(pageW - marginR - pgLabelW, hdrBaseY,
                 pgLabel, 9.0, bw ? PdfColor.Black : PdfColor.Gray(0.45), false, false, false, false);
         }
+    }
+
+    static void DrawSheetFooter(PdfCanvas canvas, Workbook wb, Sheet sh,
+        double gridX, double pageW, double pageH, double marginR, double contentW,
+        int seq, int totalPages, bool isFirstTile, bool bw) {
+        string effFtr = sh.EffectivePrintFooter(isFirstTile, seq);
+        if (effFtr.Length == 0) { return; }
+        string fL = "";
+        string fC = "";
+        string fR = "";
+        SheetHeaderFooter.ParseAndExpandEx(effFtr, seq, totalPages, sh.name,
+            wb != null ? wb.DisplayFileName() : "", wb != null ? wb.DisplayFileDir() : "",
+            SheetHeaderFooter.FormatLocalDate(), SheetHeaderFooter.FormatLocalTime(),
+            out fL, out fC, out fR);
+        double ftrDistPt = (sh != null && sh.marginFooterIn >= 0.0) ? (sh.marginFooterIn * 72.0) : 21.6;
+        if (ftrDistPt < 4.0) { ftrDistPt = 4.0; }
+        if (ftrDistPt > pageH * 0.35) { ftrDistPt = pageH * 0.35; }
+        double ftrY = pageH - ftrDistPt - 2.0;
+        if (ftrY > pageH - 4.0) { ftrY = pageH - 4.0; }
+        PdfColor ftrCol = bw ? PdfColor.Black : PdfColor.Gray(0.42);
+        if (fL.Length > 0) {
+            canvas.DrawTextRun(gridX, ftrY, fL, 8.5, ftrCol, false, false, false, false);
+        }
+        if (fC.Length > 0) {
+            double fcw = PdfFontMetrics.MeasureString(fC, 8.5, false);
+            canvas.DrawTextRun(gridX + (contentW - fcw) * 0.5, ftrY, fC, 8.5, ftrCol, false, false, false, false);
+        }
+        if (fR.Length > 0) {
+            double frw = PdfFontMetrics.MeasureString(fR, 8.5, false);
+            canvas.DrawTextRun(pageW - marginR - frw, ftrY, fR, 8.5, ftrCol, false, false, false, false);
+        }
+    }
+
+    static void DrawHeadingCell(PdfCanvas canvas, double x, double y, double w, double h,
+        PdfColor fill, PdfColor border) {
+        canvas.FillRect(x, y, w, h, fill);
+        canvas.DrawLine(x, y, x + w, y, border, 0.4, false);
+        canvas.DrawLine(x, y + h, x + w, y + h, border, 0.4, false);
+        canvas.DrawLine(x, y, x, y + h, border, 0.4, false);
+        canvas.DrawLine(x + w, y, x + w, y + h, border, 0.4, false);
+    }
+
+    static bool TryResolveMergeRect(XlsxMergedSpan ms, int r, int c,
+        int segMinR, int segMaxR, int segBaseR, int segMinC, int segMaxC, int segBaseC,
+        double[] rowY, double[] colX, double cx, double cy, out double mw, out double mh) {
+        mw = 0.0;
+        mh = 0.0;
+        int spanMinR = ms.minRow >= segMinR ? ms.minRow : segMinR;
+        int spanMaxR = ms.maxRow <= segMaxR ? ms.maxRow : segMaxR;
+        int spanMinC = ms.minCol >= segMinC ? ms.minCol : segMinC;
+        int spanMaxC = ms.maxCol <= segMaxC ? ms.maxCol : segMaxC;
+        int visROff = XlsxPdfExporter.FirstVisibleIdxInRange(rowY, segBaseR, spanMinR - segMinR, spanMaxR - segMinR);
+        int visCOff = XlsxPdfExporter.FirstVisibleIdxInRange(colX, segBaseC, spanMinC - segMinC, spanMaxC - segMinC);
+        if (visROff < 0 || visCOff < 0) { return false; }
+        if (r != segMinR + visROff || c != segMinC + visCOff) { return false; }
+        mw = colX[segBaseC + (spanMaxC - segMinC) + 1] - cx;
+        mh = rowY[segBaseR + (spanMaxR - segMinR) + 1] - cy;
+        return true;
+    }
+
+    static void RenderCommentsPage(PdfCanvas canvas, Workbook wb, Sheet sh, List<CellComment> comments,
+        int startIdx, int endIdx,
+        double pageW, double pageH, double marginL, double marginR, double marginT,
+        double contentW, double contentH, int seq, int totalPages, string watermarkText) {
+        canvas.AddPage(pageW, pageH);
+        double gridX = marginL;
+        double gridY = marginT + XlsxPdfExporter.HeaderGap;
+        bool bw = sh != null && sh.blackAndWhite;
+
+        XlsxPdfExporter.DrawSheetHeader(canvas, wb, sh, gridX, pageW, pageH, marginR, contentW, seq, totalPages, false, bw);
 
         // 批注标题与分隔线
         PdfColor titleCol = bw ? PdfColor.Black : PdfColor.FromRgb(30, 41, 59);
@@ -720,33 +783,7 @@ public static class XlsxPdfExporter {
             curY = curY + cardH + 4.0;
         }
 
-        string effFtr = sh.EffectivePrintFooter(false, seq);
-        if (effFtr.Length > 0) {
-            string fL = "";
-            string fC = "";
-            string fR = "";
-            SheetHeaderFooter.ParseAndExpandEx(effFtr, seq, totalPages, sh.name,
-                wb != null ? wb.DisplayFileName() : "", wb != null ? wb.DisplayFileDir() : "",
-                SheetHeaderFooter.FormatLocalDate(), SheetHeaderFooter.FormatLocalTime(),
-                out fL, out fC, out fR);
-            double ftrDistPt = (sh != null && sh.marginFooterIn >= 0.0) ? (sh.marginFooterIn * 72.0) : 21.6;
-            if (ftrDistPt < 4.0) { ftrDistPt = 4.0; }
-            if (ftrDistPt > pageH * 0.35) { ftrDistPt = pageH * 0.35; }
-            double ftrY = pageH - ftrDistPt - 2.0;
-            if (ftrY > pageH - 4.0) { ftrY = pageH - 4.0; }
-            PdfColor ftrCol = bw ? PdfColor.Black : PdfColor.Gray(0.42);
-            if (fL.Length > 0) {
-                canvas.DrawTextRun(gridX, ftrY, fL, 8.5, ftrCol, false, false, false, false);
-            }
-            if (fC.Length > 0) {
-                double fcw = PdfFontMetrics.MeasureString(fC, 8.5, false);
-                canvas.DrawTextRun(gridX + (contentW - fcw) * 0.5, ftrY, fC, 8.5, ftrCol, false, false, false, false);
-            }
-            if (fR.Length > 0) {
-                double frw = PdfFontMetrics.MeasureString(fR, 8.5, false);
-                canvas.DrawTextRun(pageW - marginR - frw, ftrY, fR, 8.5, ftrCol, false, false, false, false);
-            }
-        }
+        XlsxPdfExporter.DrawSheetFooter(canvas, wb, sh, gridX, pageW, pageH, marginR, contentW, seq, totalPages, false, bw);
 
         XlsxPdfExporter.DrawPdfWatermark(canvas, pageW, pageH, marginL, marginR, marginT, watermarkText);
     }
@@ -834,43 +871,7 @@ public static class XlsxPdfExporter {
         bool draft = sh != null && sh.draftQuality;
 
         // 顶部工作表标题 + 分页指示（若配置了自定义打印页眉或首页不同则按 ECMA-376 展开渲染）。
-        double hdrDistPt = (sh != null && sh.marginHeaderIn >= 0.0) ? (sh.marginHeaderIn * 72.0) : 21.6;
-        if (hdrDistPt < 4.0) { hdrDistPt = 4.0; }
-        if (hdrDistPt > pageH * 0.35) { hdrDistPt = pageH * 0.35; }
-        double hdrBaseY = hdrDistPt + 8.0;
-        bool useCustomHdr = sh.HasAnyPrintHeader() || (sh.headerFooterDifferentFirst && isFirstTile);
-        if (useCustomHdr) {
-            string effHdr = sh.EffectivePrintHeader(isFirstTile, seq);
-            if (effHdr.Length > 0) {
-                string hL = "";
-                string hC = "";
-                string hR = "";
-                SheetHeaderFooter.ParseAndExpandEx(effHdr, seq, totalPages, sh.name,
-                    wb != null ? wb.DisplayFileName() : "", wb != null ? wb.DisplayFileDir() : "",
-                    SheetHeaderFooter.FormatLocalDate(), SheetHeaderFooter.FormatLocalTime(),
-                    out hL, out hC, out hR);
-                PdfColor hdrCol = bw ? PdfColor.Black : PdfColor.FromRgb(40, 40, 40);
-                if (hL.Length > 0) {
-                    canvas.DrawTextRun(gridX, hdrBaseY, hL, 9.0, hdrCol, false, false, false, false);
-                }
-                if (hC.Length > 0) {
-                    double cw = PdfFontMetrics.MeasureString(hC, 9.0, false);
-                    canvas.DrawTextRun(gridX + (contentW - cw) * 0.5, hdrBaseY, hC, 9.0, hdrCol, false, false, false, false);
-                }
-                if (hR.Length > 0) {
-                    double rw = PdfFontMetrics.MeasureString(hR, 9.0, false);
-                    canvas.DrawTextRun(pageW - marginR - rw, hdrBaseY, hR, 9.0, hdrCol, false, false, false, false);
-                }
-            }
-        } else {
-            canvas.DrawTextRun(gridX, hdrBaseY,
-                sh.name, 10.5, bw ? PdfColor.Black : PdfColor.FromRgb(40, 40, 40), true, false, false, false);
-            string pgLabel = "第 " + seq.ToString() + " / " + totalPages.ToString() + " 页";
-            double pgLabelW = PdfFontMetrics.MeasureString(pgLabel, 9.0, false);
-            canvas.DrawTextRun(pageW - marginR - pgLabelW,
-                hdrBaseY,
-                pgLabel, 9.0, bw ? PdfColor.Black : PdfColor.Gray(0.45), false, false, false, false);
-        }
+        XlsxPdfExporter.DrawSheetHeader(canvas, wb, sh, gridX, pageW, pageH, marginR, contentW, seq, totalPages, isFirstTile, bw);
 
         // 本页行列起止坐标数组（相对本页网格；repRCount/repCCount > 0 时先放重复标题行/列）。
         int nBodyCols = c1 - c0 + 1;
@@ -934,21 +935,13 @@ public static class XlsxPdfExporter {
             PdfFontMetrics hfm = new PdfFontMetrics(hFont, false, false, "", "");
             double hBaseOff = (headRowH - (hfm.Ascent() + hfm.Descent())) * 0.5 + hfm.Ascent();
 
-            canvas.FillRect(originX, originY, headColW, headRowH, hFill);
-            canvas.DrawLine(originX, originY, originX + headColW, originY, hBorder, 0.4, false);
-            canvas.DrawLine(originX, originY + headRowH, originX + headColW, originY + headRowH, hBorder, 0.4, false);
-            canvas.DrawLine(originX, originY, originX, originY + headRowH, hBorder, 0.4, false);
-            canvas.DrawLine(originX + headColW, originY, originX + headColW, originY + headRowH, hBorder, 0.4, false);
+            XlsxPdfExporter.DrawHeadingCell(canvas, originX, originY, headColW, headRowH, hFill, hBorder);
 
             for (int ci = 0; ci < nCols; ci = ci + 1) {
                 double cx = colX[ci];
                 double cw = colX[ci + 1] - cx;
                 if (cw <= 0.0) { continue; }
-                canvas.FillRect(cx, originY, cw, headRowH, hFill);
-                canvas.DrawLine(cx, originY, cx + cw, originY, hBorder, 0.4, false);
-                canvas.DrawLine(cx, originY + headRowH, cx + cw, originY + headRowH, hBorder, 0.4, false);
-                canvas.DrawLine(cx, originY, cx, originY + headRowH, hBorder, 0.4, false);
-                canvas.DrawLine(cx + cw, originY, cx + cw, originY + headRowH, hBorder, 0.4, false);
+                XlsxPdfExporter.DrawHeadingCell(canvas, cx, originY, cw, headRowH, hFill, hBorder);
                 string colName = A1.ColumnName(tileCols[ci]);
                 double tw = hfm.Measure(colName);
                 canvas.PushClip(cx + 0.5, originY + 0.5, cw - 1.0, headRowH - 1.0);
@@ -959,11 +952,7 @@ public static class XlsxPdfExporter {
                 double cy = rowY[ri];
                 double ch = rowY[ri + 1] - cy;
                 if (ch <= 0.0) { continue; }
-                canvas.FillRect(originX, cy, headColW, ch, hFill);
-                canvas.DrawLine(originX, cy, originX + headColW, cy, hBorder, 0.4, false);
-                canvas.DrawLine(originX, cy + ch, originX + headColW, cy + ch, hBorder, 0.4, false);
-                canvas.DrawLine(originX, cy, originX, cy + ch, hBorder, 0.4, false);
-                canvas.DrawLine(originX + headColW, cy, originX + headColW, cy + ch, hBorder, 0.4, false);
+                XlsxPdfExporter.DrawHeadingCell(canvas, originX, cy, headColW, ch, hFill, hBorder);
                 string rowName = (tileRows[ri] + 1).ToString();
                 double tw = hfm.Measure(rowName);
                 double rBaseOff = (ch - (hfm.Ascent() + hfm.Descent())) * 0.5 + hfm.Ascent();
@@ -994,20 +983,11 @@ public static class XlsxPdfExporter {
                 if (cw <= 0.0) { continue; }
                 XlsxMergedSpan? ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
                 if (ms != null) {
-                    int spanMinR = ms.minRow >= segMinR ? ms.minRow : segMinR;
-                    int spanMaxR = ms.maxRow <= segMaxR ? ms.maxRow : segMaxR;
-                    int spanMinC = ms.minCol >= segMinC ? ms.minCol : segMinC;
-                    int spanMaxC = ms.maxCol <= segMaxC ? ms.maxCol : segMaxC;
-                    int visROff = XlsxPdfExporter.FirstVisibleIdxInRange(rowY, segBaseR, spanMinR - segMinR, spanMaxR - segMinR);
-                    int visCOff = XlsxPdfExporter.FirstVisibleIdxInRange(colX, segBaseC, spanMinC - segMinC, spanMaxC - segMinC);
-                    if (visROff < 0 || visCOff < 0) { continue; }
-                    int anchorR = segMinR + visROff;
-                    int anchorC = segMinC + visCOff;
-                    if (r != anchorR || c != anchorC) { continue; }
-                    int endR = spanMaxR;
-                    int endC = spanMaxC;
-                    double mw = colX[segBaseC + (endC - segMinC) + 1] - cx;
-                    double mh = rowY[segBaseR + (endR - segMinR) + 1] - cy;
+                    double mw;
+                    double mh;
+                    if (!XlsxPdfExporter.TryResolveMergeRect(ms, r, c, segMinR, segMaxR, segBaseR, segMinC, segMaxC, segBaseC, rowY, colX, cx, cy, out mw, out mh)) {
+                        continue;
+                    }
                     CellStyle? mst = XlsxPdfExporter.CellStyleAt(wb, sh, ms.minRow, ms.minCol);
                     int cfFill = 0;
                     int cfFont = 0;
@@ -1142,20 +1122,11 @@ public static class XlsxPdfExporter {
                 if (cw <= 0.0) { continue; }
                 XlsxMergedSpan? ms = XlsxPdfExporter.FindMergeFast(mergeMap, largeMerges, r, c);
                 if (ms != null) {
-                    int spanMinR = ms.minRow >= segMinR ? ms.minRow : segMinR;
-                    int spanMaxR = ms.maxRow <= segMaxR ? ms.maxRow : segMaxR;
-                    int spanMinC = ms.minCol >= segMinC ? ms.minCol : segMinC;
-                    int spanMaxC = ms.maxCol <= segMaxC ? ms.maxCol : segMaxC;
-                    int visROff = XlsxPdfExporter.FirstVisibleIdxInRange(rowY, segBaseR, spanMinR - segMinR, spanMaxR - segMinR);
-                    int visCOff = XlsxPdfExporter.FirstVisibleIdxInRange(colX, segBaseC, spanMinC - segMinC, spanMaxC - segMinC);
-                    if (visROff < 0 || visCOff < 0) { continue; }
-                    int anchorR = segMinR + visROff;
-                    int anchorC = segMinC + visCOff;
-                    if (r != anchorR || c != anchorC) { continue; }
-                    int endR = spanMaxR;
-                    int endC = spanMaxC;
-                    double mw = colX[segBaseC + (endC - segMinC) + 1] - cx;
-                    double mh = rowY[segBaseR + (endR - segMinR) + 1] - cy;
+                    double mw;
+                    double mh;
+                    if (!XlsxPdfExporter.TryResolveMergeRect(ms, r, c, segMinR, segMaxR, segBaseR, segMinC, segMaxC, segBaseC, rowY, colX, cx, cy, out mw, out mh)) {
+                        continue;
+                    }
                     XlsxPdfExporter.DrawCellText(canvas, wb, sh, ms.minRow, ms.minCol,
                         cx, cy, mw, mh, defFont * fontScale, fontScale, defaultInk, fmtCache);
                 } else {
@@ -1221,6 +1192,10 @@ public static class XlsxPdfExporter {
             }
         }
 
+        RenderTileOverlays(canvas, wb, sh, r0, r1, repRCount, c0, c1, repCCount, pageW, pageH, marginL, marginR, marginT, contentW, contentH, fontScale, seq, totalPages, isFirstTile, watermarkText, gridX, gridY, bw, draft, nCols, tileCols, nRows, tileRows, colX, rowY);
+    }
+
+    private static void RenderTileOverlays(PdfCanvas canvas, Workbook wb, Sheet sh, int r0, int r1, int repRCount, int c0, int c1, int repCCount, double pageW, double pageH, double marginL, double marginR, double marginT, double contentW, double contentH, double fontScale, int seq, int totalPages, bool isFirstTile, string watermarkText, double gridX, double gridY, bool bw, bool draft, int nCols, int[] tileCols, int nRows, int[] tileRows, double[] colX, double[] rowY) {
         // 5. 嵌入式图表（若工作表含图表且落在当前分页范围内则绘制；草稿品质下跳过）。
         if (!draft && sh.charts != null && sh.charts.Count > 0) {
             for (int chi = 0; chi < sh.charts.Count; chi = chi + 1) {
@@ -1345,33 +1320,7 @@ public static class XlsxPdfExporter {
             }
         }
 
-        string effFtr = sh.EffectivePrintFooter(isFirstTile, seq);
-        if (effFtr.Length > 0) {
-            string fL = "";
-            string fC = "";
-            string fR = "";
-            SheetHeaderFooter.ParseAndExpandEx(effFtr, seq, totalPages, sh.name,
-                wb != null ? wb.DisplayFileName() : "", wb != null ? wb.DisplayFileDir() : "",
-                SheetHeaderFooter.FormatLocalDate(), SheetHeaderFooter.FormatLocalTime(),
-                out fL, out fC, out fR);
-            double ftrDistPt = (sh != null && sh.marginFooterIn >= 0.0) ? (sh.marginFooterIn * 72.0) : 21.6;
-            if (ftrDistPt < 4.0) { ftrDistPt = 4.0; }
-            if (ftrDistPt > pageH * 0.35) { ftrDistPt = pageH * 0.35; }
-            double ftrY = pageH - ftrDistPt - 2.0;
-            if (ftrY > pageH - 4.0) { ftrY = pageH - 4.0; }
-            PdfColor ftrCol = bw ? PdfColor.Black : PdfColor.Gray(0.42);
-            if (fL.Length > 0) {
-                canvas.DrawTextRun(gridX, ftrY, fL, 8.5, ftrCol, false, false, false, false);
-            }
-            if (fC.Length > 0) {
-                double fcw = PdfFontMetrics.MeasureString(fC, 8.5, false);
-                canvas.DrawTextRun(gridX + (contentW - fcw) * 0.5, ftrY, fC, 8.5, ftrCol, false, false, false, false);
-            }
-            if (fR.Length > 0) {
-                double frw = PdfFontMetrics.MeasureString(fR, 8.5, false);
-                canvas.DrawTextRun(pageW - marginR - frw, ftrY, fR, 8.5, ftrCol, false, false, false, false);
-            }
-        }
+        XlsxPdfExporter.DrawSheetFooter(canvas, wb, sh, gridX, pageW, pageH, marginR, contentW, seq, totalPages, isFirstTile, bw);
 
         XlsxPdfExporter.DrawPdfWatermark(canvas, pageW, pageH, marginL, marginR, marginT, watermarkText);
     }
@@ -1410,1491 +1359,4 @@ public static class XlsxPdfExporter {
         return (neg ? "-" : "") + whole.ToString() + "." + frac.ToString();
     }
 
-    private static double ChartAxisFrac(double v, double lo, double hi, double logBase, bool reversed) {
-        double frac = 0.0;
-        if (logBase >= 2.0 && logBase <= 1000.0 && lo > 0.0 && hi > lo) {
-            double lv = v > 0.0 ? v : lo;
-            double lMin = Math.Log(lo);
-            double lMax = Math.Log(hi);
-            double span = lMax - lMin;
-            frac = span > 0.0 ? (Math.Log(lv) - lMin) / span : 0.0;
-        } else {
-            double span = hi - lo;
-            frac = span > 0.0 ? (v - lo) / span : 0.0;
-        }
-        if (frac < 0.0) { frac = 0.0; }
-        if (frac > 1.0) { frac = 1.0; }
-        return reversed ? (1.0 - frac) : frac;
-    }
-
-    private static bool ChartLogRange(double minPos, double maxPos, double logBase,
-        out double lo, out double hi, out int eMin, out int eMax) {
-        lo = 1.0; hi = logBase; eMin = 0; eMax = 1;
-        if (!(logBase >= 2.0 && logBase <= 1000.0) || !(minPos > 0.0) || !(maxPos >= minPos)) { return false; }
-        double lb = Math.Log(logBase);
-        if (lb <= 0.0) { return false; }
-        eMin = (int)Math.Floor(Math.Log(minPos) / lb + 1e-9);
-        eMax = (int)Math.Ceiling(Math.Log(maxPos) / lb - 1e-9);
-        if (eMax <= eMin) { eMax = eMin + 1; }
-        if (eMax - eMin > 16) { eMin = eMax - 16; }
-        lo = Math.Pow(logBase, (double)eMin);
-        hi = Math.Pow(logBase, (double)eMax);
-        return hi > lo && lo > 0.0;
-    }
-
-    private static double ChartYPos(double py, double ph, double innerH, double v, double yMin, double yMax,
-        double logBase, bool reversed) {
-        double frac = XlsxPdfExporter.ChartAxisFrac(v, yMin, yMax, logBase, reversed);
-        return py + ph - frac * innerH;
-    }
-
-    static void RenderChartOnPdf(PdfCanvas canvas, Sheet sh, SheetChart ch,
-        double x, double y, double w, double h) {
-        bool bw = sh != null && sh.blackAndWhite;
-        canvas.FillRoundRect(x, y, w, h, 4.0, PdfColor.White);
-        canvas.StrokeRoundRect(x, y, w, h, 4.0, bw ? PdfColor.Black : PdfColor.FromRgb(203, 213, 225), 0.75);
-        string title = (ch.title != null && ch.title != "") ? ch.title : "图表";
-        canvas.DrawTextRun(x + 10.0, y + 15.0, title, 9.5, bw ? PdfColor.Black : PdfColor.FromRgb(30, 41, 59), true, false, false, false);
-
-        // 提取多系列数值与标签（整列范围按工作表有效最大行收敛，支持 >1024 数据点与最多 32 系列）
-        SheetChart usedCh = ch;
-        RangeRef dr = ch.dataRange.Normalized();
-        if (sh != null && dr.maxRow > sh.maxRow + 256 && sh.maxRow >= dr.minRow) {
-            usedCh = ch.Clone();
-            usedCh.dataRange = RangeRef.Rect(dr.minRow, dr.minCol, sh.maxRow, dr.maxCol);
-        }
-        SheetChartData cd = SheetChartData.Extract(sh, usedCh, 4096);
-        if (cd.series.Count == 0 || cd.labels.Count == 0) { return; }
-        List<double> values = cd.series[0].values;
-
-        PdfColor[] palette = new PdfColor[11];
-        PdfColor[] softPalette = new PdfColor[11];
-        if (bw) {
-            int[] grays = new int[11];
-            grays[0] = 32; grays[1] = 84; grays[2] = 136; grays[3] = 56;
-            grays[4] = 164; grays[5] = 108; grays[6] = 44; grays[7] = 122;
-            grays[8] = 150; grays[9] = 70; grays[10] = 178;
-            for (int pi = 0; pi < 11; pi = pi + 1) {
-                palette[pi] = PdfColor.FromRgb(grays[pi], grays[pi], grays[pi]);
-                int sg = 180 + (grays[pi] / 4);
-                if (sg > 236) { sg = 236; }
-                softPalette[pi] = PdfColor.FromRgb(sg, sg, sg);
-            }
-        } else {
-            int[] baseHex = new int[11];
-            baseHex[0] = 0xFF4472C4; baseHex[1] = 0xFFDF621C; baseHex[2] = 0xFF098375;
-            baseHex[3] = 0xFF8454C9; baseHex[4] = 0xFFAC385C; baseHex[5] = 0xFFB48400;
-            baseHex[6] = 0xFF408FCA; baseHex[7] = 0xFF854324; baseHex[8] = 0xFF819A30;
-            baseHex[9] = 0xFF4F476E; baseHex[10] = 0xFF256571;
-            for (int pi = 0; pi < 11; pi = pi + 1) {
-                PdfColor c = PdfCanvas.ColorFromArgb(new Argb(baseHex[pi]), PdfColor.FromRgb(68, 114, 196));
-                palette[pi] = c;
-                softPalette[pi] = new PdfColor(0.72 + 0.28 * c.R, 0.72 + 0.28 * c.G, 0.72 + 0.28 * c.B);
-            }
-        }
-
-        PdfColor mutedInk = bw ? PdfColor.Black : PdfColor.FromRgb(100, 116, 139);
-        PdfColor gridCol = bw ? PdfColor.FromRgb(180, 180, 180) : PdfColor.FromRgb(226, 232, 240);
-        PdfColor axisCol = bw ? PdfColor.Black : PdfColor.FromRgb(148, 163, 184);
-
-        // 多系列时在标题行下方绘制紧凑图例（饼图使用右侧分类图例）
-        bool hasLegend = ch.chartKind != SheetChartKind.Pie && cd.series.Count > 1 && h >= 84.0;
-        if (hasLegend) {
-            double lx = x + 10.0;
-            double ly = y + 22.0;
-            for (int si = 0; si < cd.series.Count && lx < x + w - 36.0; si = si + 1) {
-                string sName = cd.series[si] != null && cd.series[si].name != null ? cd.series[si].name : ("S" + (si + 1).ToString());
-                canvas.FillRect(lx, ly, 6.0, 6.0, palette[si % palette.Length]);
-                canvas.DrawTextRun(lx + 8.5, ly + 5.5, sName, 6.5, mutedInk, false, false, false, false);
-                double sw = PdfFontMetrics.MeasureString(sName, 6.5, false);
-                lx = lx + 14.0 + sw;
-            }
-        }
-
-        bool stackedArea = ch.chartKind == SheetChartKind.Area &&
-            (ch.grouping == "stacked" || ch.grouping == "percentStacked");
-        bool pctArea = ch.chartKind == SheetChartKind.Area && ch.grouping == "percentStacked";
-        bool hasSecAxis = (cd.hasSecAxis || (ch.secondaryAxis && cd.series.Count > 1)) &&
-            ch.chartKind != SheetChartKind.Pie && ch.chartKind != SheetChartKind.Radar &&
-            ch.chartKind != SheetChartKind.Scatter && !stackedArea;
-
-        double leftPad = (ch.chartKind == SheetChartKind.Pie || ch.chartKind == SheetChartKind.Radar) ? 14.0 : 32.0;
-        double rightPad = hasSecAxis ? 30.0 : 12.0;
-        double topPad = hasLegend ? 34.0 : 24.0;
-        double botPad = (ch.chartKind == SheetChartKind.Pie || ch.chartKind == SheetChartKind.Radar) ? 14.0 : 20.0;
-        double px = x + leftPad;
-        double py = y + topPad;
-        double pw = w - leftPad - rightPad;
-        double ph = h - topPad - botPad;
-        if (pw <= 10.0 || ph <= 10.0) { return; }
-
-        if (ch.chartKind == SheetChartKind.Pie) {
-            double total = 0.0;
-            for (int i = 0; i < values.Count; i = i + 1) {
-                double v = values[i];
-                if (v == v && v > 0.0 && v < 1e308) { total = total + v; }
-            }
-            if (!(total == total) || total <= 0.0 || total >= 1e308) { return; }
-            double rad = (pw < ph ? pw : ph) * 0.40;
-            double cx = px + rad + 6.0;
-            double cy = py + ph * 0.5;
-            double ry = rad;
-            double cyTop = cy;
-            double startAng = -1.57079632679 + (double)(ch.firstSliceAngle % 360) * 3.141592653589793 / 180.0;
-            if (ch.is3D) {
-                int rotXClamped = ch.rotX > 0 ? ch.rotX : 30;
-                if (rotXClamped < 10) { rotXClamped = 10; }
-                if (rotXClamped > 80) { rotXClamped = 80; }
-                double rotRad = (double)rotXClamped * 3.141592653589793 / 180.0;
-                double tilt = Math.Sin(rotRad) * 1.15;
-                if (tilt < 0.35) { tilt = 0.35; }
-                if (tilt > 0.85) { tilt = 0.85; }
-                ry = rad * tilt;
-                double dFactor = Math.Cos(rotRad) * 0.28;
-                if (dFactor < 0.12) { dFactor = 0.12; }
-                double depth = Math.Max(4.0, Math.Min(16.0, rad * dFactor));
-                cyTop = cy - depth * 0.35;
-                double[] qx = new double[4];
-                double[] qy = new double[4];
-                double skirtAng = startAng;
-                for (int i = 0; i < values.Count; i = i + 1) {
-                    double v = values[i];
-                    if (!(v == v) || v <= 0.0 || v >= 1e308) { continue; }
-                    double sweep = (v / total) * 6.28318530718;
-                    if (!(sweep == sweep) || sweep <= 0.0) { continue; }
-                    if (sweep > 6.28318530718) { sweep = 6.28318530718; }
-                    PdfColor baseC = palette[i % palette.Length];
-                    PdfColor darkC = new PdfColor(baseC.R * 0.68, baseC.G * 0.68, baseC.B * 0.68);
-                    int segs = (int)(sweep / 0.16) + 2;
-                    if (segs < 4) { segs = 4; }
-                    if (segs > 72) { segs = 72; }
-                    for (int s = 0; s < segs; s = s + 1) {
-                        double a0 = skirtAng + sweep * ((double)s / (double)segs);
-                        double a1 = skirtAng + sweep * ((double)(s + 1) / (double)segs);
-                        if (Math.Sin((a0 + a1) * 0.5) <= 0.0) { continue; }
-                        qx[0] = cx + rad * Math.Cos(a0);
-                        qy[0] = cyTop + ry * Math.Sin(a0);
-                        qx[1] = cx + rad * Math.Cos(a1);
-                        qy[1] = cyTop + ry * Math.Sin(a1);
-                        qx[2] = qx[1];
-                        qy[2] = qy[1] + depth;
-                        qx[3] = qx[0];
-                        qy[3] = qy[0] + depth;
-                        canvas.FillStrokePolygon(qx, qy, 4, true, darkC, false, darkC, 0.0);
-                    }
-                    skirtAng = skirtAng + sweep;
-                }
-            }
-            double ang = startAng;
-            for (int i = 0; i < values.Count; i = i + 1) {
-                double v = values[i];
-                if (!(v == v) || v <= 0.0 || v >= 1e308) { continue; }
-                double sweep = (v / total) * 6.28318530718;
-                if (!(sweep == sweep) || sweep <= 0.0) { continue; }
-                if (sweep > 6.28318530718) { sweep = 6.28318530718; }
-                int segs = (int)(sweep / 0.18) + 2;
-                if (segs < 4) { segs = 4; }
-                if (segs > 256) { segs = 256; }
-                double[] xs = new double[segs + 2];
-                double[] ys = new double[segs + 2];
-                xs[0] = cx;
-                ys[0] = cyTop;
-                for (int s = 0; s <= segs; s = s + 1) {
-                    double a = ang + sweep * ((double)s / (double)segs);
-                    xs[s + 1] = cx + rad * Math.Cos(a);
-                    ys[s + 1] = cyTop + ry * Math.Sin(a);
-                }
-                canvas.FillStrokePolygon(xs, ys, segs + 2, true, palette[i % palette.Length], true, PdfColor.White, 0.7);
-                ang = ang + sweep;
-            }
-            // 右侧分类图例（有余宽时绘制）
-            double legX = cx + rad + 12.0;
-            if (legX + 28.0 < x + w) {
-                double legY = py + 4.0;
-                for (int i = 0; i < cd.labels.Count && legY + 9.0 <= py + ph; i = i + 1) {
-                    canvas.FillRect(legX, legY, 5.5, 5.5, palette[i % palette.Length]);
-                    canvas.DrawTextRun(legX + 8.0, legY + 5.0, cd.labels[i], 6.5, mutedInk, false, false, false, false);
-                    legY = legY + 10.5;
-                }
-            }
-            return;
-        }
-
-        int n = cd.labels.Count;
-        double[][] stackedCum = new double[0][];
-        double yMin = cd.minV < 0.0 ? cd.minV : 0.0;
-        double yMax = cd.maxV > 0.0 ? cd.maxV : 0.0;
-        double secMin = cd.hasSecAxis ? (cd.secMinV < 0.0 ? cd.secMinV : 0.0) : 0.0;
-        double secMax = cd.hasSecAxis ? (cd.secMaxV > 0.0 ? cd.secMaxV : 0.0) : 0.0;
-        if (stackedArea) {
-            stackedCum = new double[cd.series.Count][];
-            double[] runSum = new double[n];
-            double[] totAbs = pctArea ? new double[n] : new double[0];
-            if (pctArea) {
-                for (int si = 0; si < cd.series.Count; si = si + 1) {
-                    List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
-                    if (sv == null) { continue; }
-                    for (int i = 0; i < n && i < sv.Count; i = i + 1) {
-                        double v = sv[i];
-                        if ((v - v) == 0.0) { totAbs[i] = totAbs[i] + Math.Abs(v); }
-                    }
-                }
-            }
-            yMin = 0.0;
-            yMax = 0.0;
-            for (int si = 0; si < cd.series.Count; si = si + 1) {
-                stackedCum[si] = new double[n];
-                List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
-                for (int i = 0; i < n; i = i + 1) {
-                    double v = (sv != null && i < sv.Count) ? sv[i] : 0.0;
-                    if ((v - v) != 0.0) { v = 0.0; }
-                    if (pctArea) { v = totAbs[i] > 0.0 ? (Math.Abs(v) / totAbs[i]) : 0.0; }
-                    runSum[i] = runSum[i] + v;
-                    stackedCum[si][i] = runSum[i];
-                    if (runSum[i] > yMax) { yMax = runSum[i]; }
-                    if (runSum[i] < yMin) { yMin = runSum[i]; }
-                }
-            }
-            if (pctArea) { yMin = 0.0; yMax = 1.0; }
-        } else if (hasSecAxis && !cd.hasSecAxis && cd.series.Count > 1) {
-            yMin = 0.0; yMax = 0.0; secMin = 0.0; secMax = 0.0;
-            int lastSi = cd.series.Count - 1;
-            for (int si = 0; si < cd.series.Count; si = si + 1) {
-                List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
-                if (sv == null) { continue; }
-                for (int i = 0; i < sv.Count; i = i + 1) {
-                    double v = sv[i];
-                    if ((v - v) != 0.0) { continue; }
-                    if (si == lastSi) {
-                        if (v > secMax) { secMax = v; }
-                        if (v < secMin) { secMin = v; }
-                    } else {
-                        if (v > yMax) { yMax = v; }
-                        if (v < yMin) { yMin = v; }
-                    }
-                }
-            }
-        }
-        if ((yMin - yMin) != 0.0) { yMin = 0.0; }
-        if ((yMax - yMax) != 0.0) { yMax = 1.0; }
-        if (hasSecAxis && (secMax - secMin <= 0.0 || ((secMax - secMin) - (secMax - secMin)) != 0.0)) {
-            secMin = 0.0;
-            secMax = 1.0;
-        }
-        double secSpan = secMax - secMin;
-        if (secSpan <= 0.0) { secSpan = 1.0; }
-        double minPosY = 0.0; double maxPosY = 0.0; bool hasPosY = false;
-        int primLimit = (hasSecAxis && cd.series.Count > 1) ? (cd.series.Count - 1) : cd.series.Count;
-        for (int si = 0; si < primLimit; si = si + 1) {
-            List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
-            if (sv == null) { continue; }
-            for (int i = 0; i < sv.Count; i = i + 1) {
-                double v = sv[i];
-                if ((v - v) == 0.0 && v > 0.0) {
-                    if (!hasPosY) { minPosY = v; maxPosY = v; hasPosY = true; }
-                    else {
-                        if (v < minPosY) { minPosY = v; }
-                        if (v > maxPosY) { maxPosY = v; }
-                    }
-                }
-            }
-        }
-        int logEMin = 0; int logEMax = 1;
-        bool useLogY = ch.chartKind != SheetChartKind.Radar && !stackedArea &&
-            ch.valLogBase >= 2.0 && ch.valLogBase <= 1000.0 && hasPosY &&
-            XlsxPdfExporter.ChartLogRange(minPosY, maxPosY, ch.valLogBase, out yMin, out yMax, out logEMin, out logEMax);
-        double ySpan = yMax - yMin;
-        if (ySpan <= 0.0 || (ySpan - ySpan) != 0.0) {
-            yMin = 0.0;
-            yMax = 1.0;
-            ySpan = 1.0;
-            useLogY = false;
-        }
-        double effLogY = useLogY ? ch.valLogBase : 0.0;
-        double maxV = yMax > 0.0 ? yMax : 1.0;
-        double innerH = ph - 4.0;
-        if (innerH < 4.0) { innerH = ph; }
-        double baseVal = useLogY ? yMin : 0.0;
-        double zeroY = XlsxPdfExporter.ChartYPos(py, ph, innerH, baseVal, yMin, yMax, effLogY, ch.valReversed);
-        if (zeroY < py) { zeroY = py; }
-        if (zeroY > py + ph) { zeroY = py + ph; }
-        double secZeroY = hasSecAxis ? (py + ph - ((0.0 - secMin) / secSpan) * innerH) : zeroY;
-        if (secZeroY < py) { secZeroY = py; }
-        if (secZeroY > py + ph) { secZeroY = py + ph; }
-
-        if (ch.chartKind == SheetChartKind.Radar && n >= 3) {
-            double radR = (pw < ph ? pw : ph) * 0.40;
-            double rcx = px + pw * 0.5;
-            double rcy = py + ph * 0.5;
-            double[] rdx = new double[n];
-            double[] rdy = new double[n];
-            for (int k = 0; k < n; k = k + 1) {
-                double ang = -1.57079632679 + (6.28318530718 * (double)k) / (double)n;
-                rdx[k] = Math.Cos(ang);
-                rdy[k] = Math.Sin(ang);
-            }
-            int ringStep = n > 256 ? Math.Max(1, n / 128) : 1;
-            int ringPts = (n + ringStep - 1) / ringStep;
-            double[] rxs = new double[ringPts];
-            double[] rys = new double[ringPts];
-            PdfColor ringCol = bw ? PdfColor.FromRgb(160, 160, 160) : PdfColor.FromRgb(203, 213, 225);
-            for (int ring = 1; ring <= 3; ring = ring + 1) {
-                double rr = radR * ((double)ring / 3.0);
-                int rp = 0;
-                for (int k = 0; k < n && rp < ringPts; k = k + ringStep) {
-                    rxs[rp] = rcx + rr * rdx[k];
-                    rys[rp] = rcy + rr * rdy[k];
-                    rp = rp + 1;
-                }
-                if (rp >= 3) {
-                    canvas.FillStrokePolygon(rxs, rys, rp, false, PdfColor.White, true, ringCol, 0.5);
-                }
-            }
-            int spokeStep = Math.Max(1, (n + 63) / 64);
-            int labelStep = Math.Max(1, (n + 15) / 16);
-            for (int k = 0; k < n; k = k + 1) {
-                if (k % spokeStep == 0) {
-                    canvas.DrawLine(rcx, rcy, rcx + radR * rdx[k], rcy + radR * rdy[k], gridCol, 0.45, false);
-                }
-                if (k % labelStep == 0 && k < cd.labels.Count && cd.labels[k] != null && cd.labels[k].Length > 0) {
-                    double lx = rcx + (radR + 8.0) * rdx[k] - 6.0;
-                    double ly = rcy + (radR + 8.0) * rdy[k] + 2.5;
-                    canvas.DrawTextRun(lx, ly, cd.labels[k], 6.0, mutedInk, false, false, false, false);
-                }
-            }
-            for (int si = 0; si < cd.series.Count; si = si + 1) {
-                List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
-                if (sv == null) { continue; }
-                double[] pxs = new double[n];
-                double[] pys = new double[n];
-                for (int k = 0; k < n; k = k + 1) {
-                    double v = k < sv.Count ? sv[k] : 0.0;
-                    if ((v - v) != 0.0) { v = 0.0; }
-                    double frac = v > 0.0 ? (v / maxV) : 0.0;
-                    if (frac > 1.0) { frac = 1.0; }
-                    pxs[k] = rcx + radR * frac * rdx[k];
-                    pys[k] = rcy + radR * frac * rdy[k];
-                }
-                canvas.FillStrokePolygon(pxs, pys, n, true, softPalette[si % softPalette.Length], true, palette[si % palette.Length], 1.1);
-            }
-            return;
-        }
-
-        // 水平参考网格线 + Y 轴刻度标签（支持对数刻度、百分比堆积与反转纵轴）
-        if (useLogY) {
-            int gCnt = logEMax - logEMin;
-            if (gCnt < 1) { gCnt = 1; }
-            for (int g = 0; g <= gCnt; g = g + 1) {
-                double tv = Math.Pow(effLogY, (double)(logEMin + g));
-                double gy = XlsxPdfExporter.ChartYPos(py, ph, innerH, tv, yMin, yMax, effLogY, ch.valReversed);
-                canvas.DrawLine(px, gy, px + pw, gy, g == 0 ? axisCol : gridCol, g == 0 ? 0.7 : 0.45, false);
-                canvas.DrawTextRun(x + 4.0, gy + 2.0, XlsxPdfExporter.FormatChartTick(tv), 6.0, mutedInk, false, false, false, false);
-            }
-        } else {
-            for (int g = 0; g <= 3; g = g + 1) {
-                double gy = py + ph - (innerH * (double)g) / 3.0;
-                canvas.DrawLine(px, gy, px + pw, gy, g == 0 ? axisCol : gridCol, g == 0 ? 0.7 : 0.45, false);
-            }
-            double topVal = ch.valReversed ? yMin : yMax;
-            double botVal = ch.valReversed ? yMax : yMin;
-            double midVal = (yMax + yMin) * 0.5;
-            string topLbl = pctArea ? FormatCode.Format(topVal, "0%") : XlsxPdfExporter.FormatChartTick(topVal);
-            string midLbl = pctArea ? FormatCode.Format(midVal, "0%") : XlsxPdfExporter.FormatChartTick(midVal);
-            string botLbl = pctArea ? FormatCode.Format(botVal, "0%") : XlsxPdfExporter.FormatChartTick(botVal);
-            canvas.DrawTextRun(x + 4.0, py + 6.0, topLbl, 6.0, mutedInk, false, false, false, false);
-            canvas.DrawTextRun(x + 4.0, py + ph * 0.5 + 2.0, midLbl, 6.0, mutedInk, false, false, false, false);
-            canvas.DrawTextRun(x + 4.0, py + ph, botLbl, 6.0, mutedInk, false, false, false, false);
-        }
-        canvas.DrawLine(px, py, px, py + ph, axisCol, 0.7, false);
-        if (!useLogY && yMin < 0.0 && yMax > 0.0) {
-            canvas.DrawLine(px, zeroY, px + pw, zeroY, axisCol, 0.75, false);
-        }
-
-        double slot = pw / (double)n;
-        double scMinX = cd.minX; double scMaxX = cd.maxX;
-        bool useLogX = false; double effLogX = 0.0;
-        if (ch.chartKind == SheetChartKind.Scatter && ch.xLogBase >= 2.0 && ch.xLogBase <= 1000.0 && cd.xValues != null) {
-            double minPX = 0.0; double maxPX = 0.0; bool hasPX = false;
-            for (int i = 0; i < cd.xValues.Count; i = i + 1) {
-                double xv = cd.xValues[i];
-                if ((xv - xv) == 0.0 && xv > 0.0) {
-                    if (!hasPX) { minPX = xv; maxPX = xv; hasPX = true; }
-                    else {
-                        if (xv < minPX) { minPX = xv; }
-                        if (xv > maxPX) { maxPX = xv; }
-                    }
-                }
-            }
-            int xe0 = 0; int xe1 = 1;
-            if (hasPX && XlsxPdfExporter.ChartLogRange(minPX, maxPX, ch.xLogBase, out scMinX, out scMaxX, out xe0, out xe1)) {
-                useLogX = true; effLogX = ch.xLogBase;
-            }
-        }
-        canvas.PushClip(px, py - 2.0, pw, ph + 4.0);
-        if (ch.chartKind == SheetChartKind.Scatter) {
-            double xSpan = scMaxX - scMinX;
-            if (xSpan <= 0.0 || (xSpan - xSpan) != 0.0) { scMinX = 0.0; scMaxX = 1.0; useLogX = false; effLogX = 0.0; }
-            for (int si = 0; si < cd.series.Count; si = si + 1) {
-                List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
-                if (sv == null || cd.xValues == null) { continue; }
-                for (int i = 0; i < sv.Count && i < cd.xValues.Count; i = i + 1) {
-                    double xv = cd.xValues[i];
-                    double yv = sv[i];
-                    if ((xv - xv) != 0.0 || (yv - yv) != 0.0 || (useLogX && xv <= 0.0) || (useLogY && yv <= 0.0)) { continue; }
-                    double sx = px + XlsxPdfExporter.ChartAxisFrac(xv, scMinX, scMaxX, effLogX, ch.xReversed) * pw;
-                    double sy = XlsxPdfExporter.ChartYPos(py, ph, innerH, yv, yMin, yMax, effLogY, ch.valReversed);
-                    canvas.FillEllipse(sx - 2.4, sy - 2.4, 4.8, 4.8, palette[si % palette.Length]);
-                }
-            }
-        } else if (ch.chartKind == SheetChartKind.Bar) {
-            int sc = cd.series.Count;
-            double bw = (slot * 0.70) / (double)sc;
-            if (bw < 2.5) { bw = 2.5; }
-            for (int si = 0; si < sc; si = si + 1) {
-                List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
-                if (sv == null) { continue; }
-                bool onSec = hasSecAxis && si == sc - 1;
-                double sZero = onSec ? secZeroY : zeroY;
-                for (int i = 0; i < n; i = i + 1) {
-                    double v = i < sv.Count ? sv[i] : 0.0;
-                    if ((v - v) != 0.0) { v = 0.0; }
-                    if (!onSec && useLogY && v <= 0.0) { continue; }
-                    double vy = onSec
-                        ? (py + ph - ((v - secMin) / secSpan) * innerH)
-                        : XlsxPdfExporter.ChartYPos(py, ph, innerH, v, yMin, yMax, effLogY, ch.valReversed);
-                    double by = vy < sZero ? vy : sZero;
-                    double bh = Math.Abs(sZero - vy);
-                    if (bh < 0.8 && v != (onSec ? 0.0 : baseVal)) { bh = 0.8; }
-                    int catI = ch.catReversed ? (n - 1 - i) : i;
-                    double bx = px + catI * slot + slot * 0.15 + (double)si * bw;
-                    canvas.FillRect(bx, by, bw, bh, sc == 1 ? palette[i % palette.Length] : palette[si % palette.Length]);
-                }
-            }
-        } else if (ch.chartKind == SheetChartKind.Combo) {
-            int barCnt = cd.series.Count > 1 ? (cd.series.Count - 1) : 1;
-            double bw = (slot * 0.68) / (double)barCnt;
-            if (bw < 2.5) { bw = 2.5; }
-            for (int si = 0; si < barCnt; si = si + 1) {
-                List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
-                if (sv == null) { continue; }
-                for (int i = 0; i < n; i = i + 1) {
-                    double v = i < sv.Count ? sv[i] : 0.0;
-                    if ((v - v) != 0.0) { v = 0.0; }
-                    if (useLogY && v <= 0.0) { continue; }
-                    double vy = XlsxPdfExporter.ChartYPos(py, ph, innerH, v, yMin, yMax, effLogY, ch.valReversed);
-                    double by = vy < zeroY ? vy : zeroY;
-                    double bh = Math.Abs(zeroY - vy);
-                    if (bh < 0.8 && v != baseVal) { bh = 0.8; }
-                    int catI = ch.catReversed ? (n - 1 - i) : i;
-                    double bx = px + catI * slot + slot * 0.16 + (double)si * bw;
-                    canvas.FillRect(bx, by, bw, bh, palette[si % palette.Length]);
-                }
-            }
-            if (cd.series.Count > 1) {
-                int lsi = cd.series.Count - 1;
-                List<double> lsv = cd.series[lsi] != null ? cd.series[lsi].values : null;
-                double prevX = 0.0; double prevY = 0.0; bool hasPrev = false;
-                if (lsv != null) {
-                    for (int i = 0; i < n; i = i + 1) {
-                        double lv = i < lsv.Count ? lsv[i] : 0.0;
-                        if ((lv - lv) != 0.0) { lv = 0.0; }
-                        if (!hasSecAxis && useLogY && lv <= 0.0) { hasPrev = false; continue; }
-                        int catI = ch.catReversed ? (n - 1 - i) : i;
-                        double cx = px + (catI + 0.5) * slot;
-                        double cy = hasSecAxis
-                            ? (py + ph - ((lv - secMin) / secSpan) * innerH)
-                            : XlsxPdfExporter.ChartYPos(py, ph, innerH, lv, yMin, yMax, effLogY, ch.valReversed);
-                        if (hasPrev) { canvas.DrawLine(prevX, prevY, cx, cy, palette[lsi % palette.Length], 1.3, false); }
-                        if (n <= 128) { canvas.FillEllipse(cx - 2.2, cy - 2.2, 4.4, 4.4, palette[lsi % palette.Length]); }
-                        prevX = cx; prevY = cy; hasPrev = true;
-                    }
-                }
-            }
-        } else if (ch.chartKind == SheetChartKind.Area) {
-            if (stackedArea && stackedCum.Length > 0) {
-                for (int si = 0; si < cd.series.Count; si = si + 1) {
-                    double[] pxs = new double[n * 2];
-                    double[] pys = new double[n * 2];
-                    for (int i = 0; i < n; i = i + 1) {
-                        double xf = n == 1 ? 0.5 : ((double)i / (double)(n - 1));
-                        if (ch.catReversed) { xf = 1.0 - xf; }
-                        double xv = px + pw * xf;
-                        double topV = stackedCum[si][i];
-                        double botV = si > 0 ? stackedCum[si - 1][i] : baseVal;
-                        pxs[i] = xv;
-                        pys[i] = XlsxPdfExporter.ChartYPos(py, ph, innerH, topV, yMin, yMax, 0.0, ch.valReversed);
-                        int bi = n * 2 - 1 - i;
-                        pxs[bi] = xv;
-                        pys[bi] = XlsxPdfExporter.ChartYPos(py, ph, innerH, botV, yMin, yMax, 0.0, ch.valReversed);
-                    }
-                    canvas.FillStrokePolygon(pxs, pys, n * 2, true, softPalette[si % softPalette.Length], false, PdfColor.White, 0.0);
-                    for (int i = 1; i < n; i = i + 1) {
-                        canvas.DrawLine(pxs[i - 1], pys[i - 1], pxs[i], pys[i], palette[si % palette.Length], 1.2, false);
-                    }
-                }
-            } else {
-                for (int si = 0; si < cd.series.Count; si = si + 1) {
-                    List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
-                    if (sv == null) { continue; }
-                    double[] pxs = new double[n + 2];
-                    double[] pys = new double[n + 2];
-                    for (int i = 0; i < n; i = i + 1) {
-                        double v = i < sv.Count ? sv[i] : baseVal;
-                        if ((v - v) != 0.0 || (useLogY && v <= 0.0)) { v = baseVal; }
-                        double xf = n == 1 ? 0.5 : ((double)i / (double)(n - 1));
-                        if (ch.catReversed) { xf = 1.0 - xf; }
-                        pxs[i] = px + pw * xf;
-                        pys[i] = XlsxPdfExporter.ChartYPos(py, ph, innerH, v, yMin, yMax, effLogY, ch.valReversed);
-                    }
-                    pxs[n] = pxs[n - 1]; pys[n] = zeroY;
-                    pxs[n + 1] = pxs[0]; pys[n + 1] = zeroY;
-                    canvas.FillStrokePolygon(pxs, pys, n + 2, true, softPalette[si % softPalette.Length], false, PdfColor.White, 0.0);
-                    for (int i = 1; i < n; i = i + 1) {
-                        canvas.DrawLine(pxs[i - 1], pys[i - 1], pxs[i], pys[i], palette[si % palette.Length], 1.2, false);
-                    }
-                }
-            }
-        } else {
-            for (int si = 0; si < cd.series.Count; si = si + 1) {
-                List<double> sv = cd.series[si] != null ? cd.series[si].values : null;
-                if (sv == null) { continue; }
-                bool onSec = hasSecAxis && si == cd.series.Count - 1;
-                double prevX = 0.0; double prevY = 0.0; bool hasPrev = false;
-                for (int i = 0; i < n; i = i + 1) {
-                    double v = i < sv.Count ? sv[i] : 0.0;
-                    if ((v - v) != 0.0) { v = 0.0; }
-                    if (!onSec && useLogY && v <= 0.0) { hasPrev = false; continue; }
-                    int catI = ch.catReversed ? (n - 1 - i) : i;
-                    double cx = px + (catI + 0.5) * slot;
-                    double cy = onSec
-                        ? (py + ph - ((v - secMin) / secSpan) * innerH)
-                        : XlsxPdfExporter.ChartYPos(py, ph, innerH, v, yMin, yMax, effLogY, ch.valReversed);
-                    if (hasPrev) { canvas.DrawLine(prevX, prevY, cx, cy, palette[si % palette.Length], 1.3, false); }
-                    if (n <= 128) { canvas.FillEllipse(cx - 2.2, cy - 2.2, 4.4, 4.4, palette[si % palette.Length]); }
-                    prevX = cx; prevY = cy; hasPrev = true;
-                }
-            }
-        }
-        // 线性趋势线叠加绘制（虚线，支持散点图 X-Y 回归与分类轴回归）。
-        if (ch.showTrendline && ch.trendlineSeries >= 0 && ch.trendlineSeries < cd.series.Count && n >= 2) {
-            if (ch.chartKind == SheetChartKind.Scatter && cd.xValues != null && cd.series[ch.trendlineSeries] != null && cd.series[ch.trendlineSeries].values != null) {
-                List<double> sv = cd.series[ch.trendlineSeries].values;
-                double sumX = 0.0; double sumY = 0.0; double sumXX = 0.0; double sumXY = 0.0;
-                int cntT = 0;
-                for (int i = 0; i < sv.Count && i < cd.xValues.Count; i = i + 1) {
-                    double xv = cd.xValues[i]; double yv = sv[i];
-                    if ((xv - xv) != 0.0 || (yv - yv) != 0.0) { continue; }
-                    if ((useLogX && xv <= 0.0) || (useLogY && yv <= 0.0)) { continue; }
-                    sumX = sumX + xv; sumY = sumY + yv;
-                    sumXX = sumXX + xv * xv; sumXY = sumXY + xv * yv;
-                    cntT = cntT + 1;
-                }
-                double denom = (double)cntT * sumXX - sumX * sumX;
-                if (cntT >= 2 && Math.Abs(denom) > 1e-12) {
-                    double slope = ((double)cntT * sumXY - sumX * sumY) / denom;
-                    double intercept = (sumY - slope * sumX) / (double)cntT;
-                    double y0v = slope * scMinX + intercept;
-                    double y1v = slope * scMaxX + intercept;
-                    double tx0 = px + XlsxPdfExporter.ChartAxisFrac(scMinX, scMinX, scMaxX, effLogX, ch.xReversed) * pw;
-                    double tx1 = px + XlsxPdfExporter.ChartAxisFrac(scMaxX, scMinX, scMaxX, effLogX, ch.xReversed) * pw;
-                    double ty0 = XlsxPdfExporter.ChartYPos(py, ph, innerH, y0v, yMin, yMax, effLogY, ch.valReversed);
-                    double ty1 = XlsxPdfExporter.ChartYPos(py, ph, innerH, y1v, yMin, yMax, effLogY, ch.valReversed);
-                    if (ty0 < py) { ty0 = py; }
-                    if (ty0 > py + ph) { ty0 = py + ph; }
-                    if (ty1 < py) { ty1 = py; }
-                    if (ty1 > py + ph) { ty1 = py + ph; }
-                    canvas.DrawLine(tx0, ty0, tx1, ty1, bw ? PdfColor.Black : PdfColor.FromRgb(220, 38, 38), 1.0, true);
-                }
-            } else {
-                double slope = 0.0; double intercept = 0.0; double r2 = 0.0;
-                if (SheetChartData.ComputeLinearTrend(cd.series[ch.trendlineSeries].values, out slope, out intercept, out r2)) {
-                    bool onSec = hasSecAxis && ch.trendlineSeries == cd.series.Count - 1;
-                    double y0v = intercept;
-                    double y1v = slope * (double)(n - 1) + intercept;
-                    double tx0 = ch.catReversed ? (px + ((double)n - 0.5) * slot) : (px + 0.5 * slot);
-                    double tx1 = ch.catReversed ? (px + 0.5 * slot) : (px + ((double)n - 0.5) * slot);
-                    double ty0 = onSec ? (py + ph - ((y0v - secMin) / secSpan) * innerH) : XlsxPdfExporter.ChartYPos(py, ph, innerH, y0v, yMin, yMax, effLogY, ch.valReversed);
-                    double ty1 = onSec ? (py + ph - ((y1v - secMin) / secSpan) * innerH) : XlsxPdfExporter.ChartYPos(py, ph, innerH, y1v, yMin, yMax, effLogY, ch.valReversed);
-                    if (ty0 < py) { ty0 = py; }
-                    if (ty0 > py + ph) { ty0 = py + ph; }
-                    if (ty1 < py) { ty1 = py; }
-                    if (ty1 > py + ph) { ty1 = py + ph; }
-                    canvas.DrawLine(tx0, ty0, tx1, ty1, bw ? PdfColor.Black : PdfColor.FromRgb(220, 38, 38), 1.0, true);
-                }
-            }
-        }
-        canvas.PopClip();
-
-        // 次坐标轴刻度（在裁剪区外右侧绘制）
-        if (hasSecAxis && cd.series.Count > 1) {
-            int lsi = cd.series.Count - 1;
-            canvas.DrawLine(px + pw, py, px + pw, py + ph, axisCol, 0.5, false);
-            canvas.DrawTextRun(px + pw + 3.0, py + 6.0, XlsxPdfExporter.FormatChartTick(secMax), 6.0, palette[lsi % palette.Length], false, false, false, false);
-            canvas.DrawTextRun(px + pw + 3.0, py + ph, XlsxPdfExporter.FormatChartTick(secMin), 6.0, palette[lsi % palette.Length], false, false, false, false);
-        }
-
-        // X 轴分类/范围标签
-        if (ch.chartKind == SheetChartKind.Scatter) {
-            double leftXV = ch.xReversed ? scMaxX : scMinX;
-            double rightXV = ch.xReversed ? scMinX : scMaxX;
-            canvas.DrawTextRun(px, py + ph + 10.0, XlsxPdfExporter.FormatChartTick(leftXV), 6.0, mutedInk, false, false, false, false);
-            string maxXS = XlsxPdfExporter.FormatChartTick(rightXV);
-            double mxW = PdfFontMetrics.MeasureString(maxXS, 6.0, false);
-            canvas.DrawTextRun(px + pw - mxW, py + ph + 10.0, maxXS, 6.0, mutedInk, false, false, false, false);
-        } else {
-            int step = n > 8 ? ((n + 5) / 6) : 1;
-            if (step < 1) { step = 1; }
-            for (int i = 0; i < n; i = i + step) {
-                string lbl = cd.labels[i] != null ? cd.labels[i] : "";
-                if (lbl.Length == 0) { continue; }
-                int catI = ch.catReversed ? (n - 1 - i) : i;
-                double cx = px + (catI + 0.5) * slot;
-                double lw = PdfFontMetrics.MeasureString(lbl, 6.0, false);
-                double tx = cx - lw * 0.5;
-                if (tx < px) { tx = px; }
-                if (tx + lw > px + pw) { tx = px + pw - lw; }
-                canvas.DrawTextRun(tx, py + ph + 10.0, lbl, 6.0, mutedInk, false, false, false, false);
-            }
-        }
-    }
-
-    static void DrawCellText(PdfCanvas canvas, Workbook wb, Sheet sh,
-        int r, int c, double x, double y, double w, double h,
-        double defFont, double fontScale, PdfColor defaultInk, FormatCodeCache fmtCache) {
-        Cell? cell = sh.GetCell(r, c);
-        if (cell == null || cell.kind == CellValueKind.Blank) { return; }
-        string text = XlsxPdfExporter.FormatCellDisplayCached(wb, sh, cell, XlsxPdfExporter.EffectiveStyleIdAt(sh, r, c), fmtCache);
-        if (text == null || text == "") { return; }
-
-        SheetHyperlink? hl = sh.FindHyperlink(r, c);
-        string? cellF = cell.formula;
-        string fnLink = cellF != null ? FormulaEngine.EvalHyperlinkTarget(wb, sh.id, r, c, cellF) : "";
-        bool isHyperlink = hl != null || fnLink.Length > 0;
-        string linkUri = "";
-        if (hl != null && hl.target != null && hl.target.Length > 0) {
-            linkUri = hl.target;
-        } else if (fnLink.Length > 0) {
-            linkUri = fnLink;
-        }
-
-        CellStyle? st = XlsxPdfExporter.CellStyleAt(wb, sh, r, c);
-        double fontPt = defFont;
-        bool bold = false;
-        bool italic = false;
-        bool underline = false;
-        bool strikeout = false;
-        PdfColor ink = defaultInk;
-        HAlign hAlign = HAlign.General;
-        VAlign vAlign = VAlign.Bottom;
-        bool wrap = false;
-        int indent = 0;
-
-        if (st != null) {
-            if (st.fontSize > 0.0) { fontPt = st.fontSize * fontScale; }
-            bold = st.bold;
-            italic = st.italic;
-            underline = st.underline != UnderlineStyle.None;
-            strikeout = st.strikeout;
-            if (!st.fontColor.IsNone()) {
-                ink = PdfCanvas.ColorFromArgb(st.fontColor, defaultInk);
-            }
-            hAlign = st.horizontal;
-            vAlign = st.vertical;
-            wrap = st.wrapText;
-            indent = st.indent;
-        }
-        if (isHyperlink) {
-            if (st == null || st.fontColor.IsNone()) {
-                ink = PdfColor.FromRgb(5, 99, 193);
-            }
-            if (st == null || st.underline == UnderlineStyle.None) {
-                underline = true;
-            }
-        }
-        TableDef? tblPdf = sh.FindTableAt(r, c);
-        if (tblPdf != null) {
-            if (r == tblPdf.HeaderRow()) {
-                if (st == null || st.fontColor.IsNone()) { ink = PdfColor.White; }
-                if (!bold) { bold = true; }
-            } else if (r == tblPdf.TotalsRow()) {
-                if (!bold) { bold = true; }
-            }
-        }
-        if (linkUri.Length > 0) {
-            string lowUri = linkUri.ToLower();
-            if (lowUri.StartsWith("http://") || lowUri.StartsWith("https://")
-                || lowUri.StartsWith("mailto:") || lowUri.StartsWith("ftp://")) {
-                canvas.AddLinkAnnotation(x, y, w, h, linkUri);
-            }
-        }
-        int cfFill = 0;
-        int cfFont = 0;
-        double barRatio = 0.0;
-        int barColor = 0;
-        int cfIcon = 0;
-        if (sh.EvaluateCondFormatEx(r, c, out cfFill, out cfFont, out barRatio, out barColor, out cfIcon)) {
-            if (cfFont != 0) {
-                ink = PdfCanvas.ColorFromArgb(new Argb(cfFont), ink);
-            }
-        }
-        bool bw = sh != null && sh.blackAndWhite;
-        if (bw) { ink = PdfColor.Black; }
-        if (cfIcon > 0 && w > 12.0 && h > 6.0) {
-            XlsxPdfExporter.DrawPdfIconSet(canvas, sh, r, c, x, y, h, cfIcon);
-        }
-        if (hAlign == HAlign.General) {
-            if (cell.kind == CellValueKind.Number || cell.kind == CellValueKind.Bool
-                || cell.kind == CellValueKind.Error) {
-                hAlign = HAlign.Right;
-            } else {
-                hAlign = HAlign.Left;
-            }
-        }
-
-        double iconPad = (cfIcon > 0 && w > 12.0 && h > 6.0) ? 8.0 : 0.0;
-        double padX = 3.0 + indent * 6.0 + iconPad;
-        double padY = 2.0;
-        double innerW = w - padX - 3.0;
-        if (innerW < 2.0) { innerW = 2.0; }
-        double innerH = h - padY * 2.0;
-        if (innerH < 2.0) { innerH = 2.0; }
-
-        string cellFont = (st != null && st.fontName != null) ? st.fontName : "";
-        canvas.PushClip(x + 0.5, y + 0.5, w - 1.0, h - 1.0);
-        PdfFontMetrics fm = new PdfFontMetrics(fontPt, bold, italic, cellFont, cellFont);
-        List<CellRichRun>? richRuns = sh.GetCellRichRuns(r, c);
-        if (richRuns != null && richRuns.Count > 0 && !wrap && text.IndexOf("\n") < 0) {
-            double totalTw = 0.0;
-            for (int ri = 0; ri < richRuns.Count; ri = ri + 1) {
-                CellRichRun rr = richRuns[ri];
-                if (rr == null || rr.text == null || rr.text.Length == 0) { continue; }
-                double rPt = rr.fontSizePt > 0.0 ? (rr.fontSizePt * fontScale) : fontPt;
-                bool rB = rr.bold || bold;
-                bool rI = rr.italic || italic;
-                string rFn = (rr.fontName != null && rr.fontName.Length > 0) ? rr.fontName : cellFont;
-                if (rPt == fontPt && rB == bold && rI == italic && rFn == cellFont) {
-                    totalTw = totalTw + fm.Measure(rr.text);
-                } else {
-                    totalTw = totalTw + PdfFontMetrics.MeasureStringEx(rr.text, rPt, rB, rI, rFn, rFn);
-                }
-            }
-            double drawX = x + padX;
-            if (hAlign == HAlign.Center) { drawX = x + iconPad + (w - iconPad - totalTw) * 0.5; }
-            else if (hAlign == HAlign.Right) { drawX = x + w - 3.0 - totalTw; }
-            double textH = fm.Ascent() + fm.Descent();
-            double vOff = TextLayoutEngine.VerticalOffset(vAlign, textH, innerH);
-            if (vOff < 0.0) { vOff = 0.0; }
-            double baseY = y + padY + vOff + fm.Ascent();
-            double curX = drawX;
-            for (int ri = 0; ri < richRuns.Count; ri = ri + 1) {
-                CellRichRun rr = richRuns[ri];
-                if (rr == null || rr.text == null || rr.text.Length == 0) { continue; }
-                double rPt = rr.fontSizePt > 0.0 ? (rr.fontSizePt * fontScale) : fontPt;
-                bool rB = rr.bold || bold;
-                bool rI = rr.italic || italic;
-                bool rU = rr.underline || underline;
-                bool rS = rr.strike || strikeout;
-                string rFn = (rr.fontName != null && rr.fontName.Length > 0) ? rr.fontName : cellFont;
-                PdfColor rInk = bw ? PdfColor.Black : (rr.colorArgb != 0 ? PdfCanvas.ColorFromArgb(new Argb(rr.colorArgb), ink) : ink);
-                canvas.DrawTextRunEx(curX, baseY, rr.text, rPt, rInk, rB, rI, rU, rS, rFn, rFn);
-                if (rPt == fontPt && rB == bold && rI == italic && rFn == cellFont) {
-                    curX = curX + fm.Measure(rr.text);
-                } else {
-                    curX = curX + PdfFontMetrics.MeasureStringEx(rr.text, rPt, rB, rI, rFn, rFn);
-                }
-            }
-        } else if (wrap || text.IndexOf("\n") >= 0) {
-            ParagraphStyle ps = new ParagraphStyle();
-            ps.align = hAlign == HAlign.Center ? HAlign.Center
-                : (hAlign == HAlign.Right ? HAlign.Right : HAlign.Left);
-            ps.lineSpacing = 1.1;
-            if (richRuns != null && richRuns.Count > 0) {
-                StringBuilder rsb = new StringBuilder();
-                List<int> runStarts = new List<int>();
-                List<int> runEnds = new List<int>();
-                int curPos = 0;
-                for (int ri = 0; ri < richRuns.Count; ri = ri + 1) {
-                    CellRichRun rr = richRuns[ri];
-                    string rt = (rr != null && rr.text != null) ? rr.text : "";
-                    runStarts.Add(curPos);
-                    if (rt.Length > 0) {
-                        rsb.Append(rt);
-                        curPos = curPos + rt.Length;
-                    }
-                    runEnds.Add(curPos);
-                }
-                string richAll = rsb.ToString();
-                List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(richAll, fm, ps, innerW);
-                double lineAdv = TextLayoutEngine.LineAdvance(fm, ps);
-                double contentH = lines.Count * lineAdv;
-                double vOff = TextLayoutEngine.VerticalOffset(vAlign, contentH, innerH);
-                if (vOff < 0.0) { vOff = 0.0; }
-                for (int li = 0; li < lines.Count; li = li + 1) {
-                    LayoutLine ln = lines[li];
-                    double baseY = y + padY + vOff + ln.baselineY;
-                    if (baseY - fm.Ascent() > y + h) { break; }
-                    double lineRichW = 0.0;
-                    for (int ri = 0; ri < richRuns.Count; ri = ri + 1) {
-                        int s0 = runStarts[ri] > ln.byteStart ? runStarts[ri] : ln.byteStart;
-                        int e0 = runEnds[ri] < ln.byteEnd ? runEnds[ri] : ln.byteEnd;
-                        if (e0 <= s0) { continue; }
-                        string seg = richAll.Substring(s0, e0 - s0);
-                        CellRichRun rr = richRuns[ri];
-                        double rPt = rr.fontSizePt > 0.0 ? (rr.fontSizePt * fontScale) : fontPt;
-                        bool rB = rr.bold || bold;
-                        bool rI = rr.italic || italic;
-                        string rFn = (rr.fontName != null && rr.fontName.Length > 0) ? rr.fontName : cellFont;
-                        if (rPt == fontPt && rB == bold && rI == italic && rFn == cellFont) {
-                            lineRichW = lineRichW + fm.Measure(seg);
-                        } else {
-                            lineRichW = lineRichW + PdfFontMetrics.MeasureStringEx(seg, rPt, rB, rI, rFn, rFn);
-                        }
-                    }
-                    double curX = x + padX;
-                    if (hAlign == HAlign.Center) { curX = x + padX + (innerW - lineRichW) * 0.5; }
-                    else if (hAlign == HAlign.Right) { curX = x + padX + innerW - lineRichW; }
-                    for (int ri = 0; ri < richRuns.Count; ri = ri + 1) {
-                        int s0 = runStarts[ri] > ln.byteStart ? runStarts[ri] : ln.byteStart;
-                        int e0 = runEnds[ri] < ln.byteEnd ? runEnds[ri] : ln.byteEnd;
-                        if (e0 <= s0) { continue; }
-                        string seg = richAll.Substring(s0, e0 - s0);
-                        CellRichRun rr = richRuns[ri];
-                        double rPt = rr.fontSizePt > 0.0 ? (rr.fontSizePt * fontScale) : fontPt;
-                        bool rB = rr.bold || bold;
-                        bool rI = rr.italic || italic;
-                        bool rU = rr.underline || underline;
-                        bool rS = rr.strike || strikeout;
-                        string rFn = (rr.fontName != null && rr.fontName.Length > 0) ? rr.fontName : cellFont;
-                        PdfColor rInk = bw ? PdfColor.Black : (rr.colorArgb != 0 ? PdfCanvas.ColorFromArgb(new Argb(rr.colorArgb), ink) : ink);
-                        canvas.DrawTextRunEx(curX, baseY, seg, rPt, rInk, rB, rI, rU, rS, rFn, rFn);
-                        if (rPt == fontPt && rB == bold && rI == italic && rFn == cellFont) {
-                            curX = curX + fm.Measure(seg);
-                        } else {
-                            curX = curX + PdfFontMetrics.MeasureStringEx(seg, rPt, rB, rI, rFn, rFn);
-                        }
-                    }
-                }
-            } else {
-                List<LayoutLine> lines = TextLayoutEngine.LayoutParagraph(text, fm, ps, innerW);
-                double lineAdv = TextLayoutEngine.LineAdvance(fm, ps);
-                double contentH = lines.Count * lineAdv;
-                double vOff = TextLayoutEngine.VerticalOffset(vAlign, contentH, innerH);
-                if (vOff < 0.0) { vOff = 0.0; }
-                for (int li = 0; li < lines.Count; li = li + 1) {
-                    LayoutLine ln = lines[li];
-                    double baseY = y + padY + vOff + ln.baselineY;
-                    if (baseY - fm.Ascent() > y + h) { break; }
-                    canvas.DrawTextRunEx(x + padX + ln.startX, baseY, ln.text, fontPt,
-                        ink, bold, italic, underline, strikeout, cellFont, cellFont);
-                }
-            }
-        } else {
-            double tw = fm.Measure(text);
-            double drawX = x + padX;
-            if (hAlign == HAlign.Center) {
-                drawX = x + iconPad + (w - iconPad - tw) * 0.5;
-            } else if (hAlign == HAlign.Right) {
-                drawX = x + w - 3.0 - tw;
-            }
-            double textH = fm.Ascent() + fm.Descent();
-            double vOff = TextLayoutEngine.VerticalOffset(vAlign, textH, innerH);
-            if (vOff < 0.0) { vOff = 0.0; }
-            double baseY = y + padY + vOff + fm.Ascent();
-            canvas.DrawTextRunEx(drawX, baseY, text, fontPt, ink,
-                bold, italic, underline, strikeout, cellFont, cellFont);
-        }
-        canvas.PopClip();
-    }
-
-    static void DrawBorderEdge(PdfCanvas canvas, double x1, double y1,
-        double x2, double y2, BorderStyle bs, Argb argb, bool horizontal) {
-        PdfColor col = PdfCanvas.ColorFromArgb(argb, PdfColor.Black);
-        if (bs == BorderStyle.Dotted) {
-            canvas.DrawDottedLine(x1, y1, x2, y2, col, 0.6);
-            return;
-        }
-        if (bs == BorderStyle.Dashed || bs == BorderStyle.MediumDashed
-            || bs == BorderStyle.DashDot || bs == BorderStyle.MediumDashDot
-            || bs == BorderStyle.DashDotDot || bs == BorderStyle.MediumDashDotDot
-            || bs == BorderStyle.SlantDashDot) {
-            double w = (bs == BorderStyle.MediumDashed || bs == BorderStyle.MediumDashDot
-                || bs == BorderStyle.MediumDashDotDot) ? 1.1 : 0.6;
-            canvas.DrawLine(x1, y1, x2, y2, col, w, true);
-            return;
-        }
-        if (bs == BorderStyle.Double) {
-            double d = 0.8;
-            if (horizontal) {
-                canvas.DrawLine(x1, y1 - d, x2, y2 - d, col, 0.45, false);
-                canvas.DrawLine(x1, y1 + d, x2, y2 + d, col, 0.45, false);
-            } else {
-                canvas.DrawLine(x1 - d, y1, x2 - d, y2, col, 0.45, false);
-                canvas.DrawLine(x1 + d, y1, x2 + d, y2, col, 0.45, false);
-            }
-            return;
-        }
-        double lw = 0.6;
-        if (bs == BorderStyle.Hair) { lw = 0.35; }
-        else if (bs == BorderStyle.Medium) { lw = 1.25; }
-        else if (bs == BorderStyle.Thick) { lw = 2.0; }
-        canvas.DrawLine(x1, y1, x2, y2, col, lw, false);
-    }
-
-    static int ClampByte(int v) {
-        if (v < 0) { return 0; }
-        if (v > 255) { return 255; }
-        return v;
-    }
-
-    // PDF 条件格式数据条矢量绘制（支持正负双向零轴分割；纯正数列回退左侧起绘）。
-    static void DrawPdfDataBar(PdfCanvas canvas, Sheet sh, int r, int c,
-        double cx, double cy, double cw, double ch, double barRatio, int barColor) {
-        double innerW = cw - 3.0;
-        double innerH = ch - 4.0;
-        if (innerW <= 1.0 || innerH <= 1.0) { return; }
-        bool bw = sh != null && sh.blackAndWhite;
-        PdfColor posCol = bw ? PdfColor.FromRgb(140, 140, 140) : PdfCanvas.ColorFromArgb(new Argb(barColor), PdfColor.FromRgb(99, 142, 198));
-        PdfColor negCol = bw ? PdfColor.FromRgb(80, 80, 80) : PdfColor.FromRgb(214, 62, 58);
-        PdfColor axisCol = bw ? PdfColor.Black : PdfColor.FromRgb(100, 108, 122);
-
-        Cell? cell = sh != null ? sh.GetCell(r, c) : null;
-        if (sh != null && sh.condFormats != null && cell != null && cell.kind == CellValueKind.Number) {
-            CondFormatRule? matched = null;
-            for (int i = 0; i < sh.condFormats.Count; i = i + 1) {
-                CondFormatRule cr = sh.condFormats[i];
-                if (cr != null && cr.kind == CondRuleKind.DataBar && cr.Contains(r, c)) {
-                    matched = cr;
-                    break;
-                }
-            }
-            if (matched != null) {
-                RangeRef nr = matched.range.Normalized();
-                int rMax = nr.maxRow < sh.maxRow ? nr.maxRow : sh.maxRow;
-                int cMax = nr.maxCol < sh.maxCol ? nr.maxCol : sh.maxCol;
-                double minV = 0.0; double maxV = 0.0; bool any = false;
-                int scanned = 0;
-                for (int rr = nr.minRow; rr <= rMax && scanned < 4096; rr = rr + 1) {
-                    Row? ro = sh.GetRow(rr);
-                    if (ro == null) { continue; }
-                    for (int cc = nr.minCol; cc <= cMax && scanned < 4096; cc = cc + 1) {
-                        Cell? ccCell = ro.GetCell(cc);
-                        scanned = scanned + 1;
-                        if (ccCell == null || ccCell.kind != CellValueKind.Number) { continue; }
-                        if (!any) { minV = ccCell.number; maxV = ccCell.number; any = true; }
-                        else {
-                            if (ccCell.number < minV) { minV = ccCell.number; }
-                            if (ccCell.number > maxV) { maxV = ccCell.number; }
-                        }
-                    }
-                }
-                if (any && minV < 0.0 && maxV > 0.0) {
-                    double span = maxV - minV;
-                    double zeroFrac = (0.0 - minV) / span;
-                    double zeroX = cx + 1.5 + innerW * zeroFrac;
-                    double v = cell.number;
-                    if (v > 0.0) {
-                        double bw = innerW * (v / span);
-                        if (bw < 1.5) { bw = 1.5; }
-                        if (zeroX + bw > cx + cw - 1.5) { bw = cx + cw - 1.5 - zeroX; }
-                        if (bw > 0.5) { canvas.FillRect(zeroX, cy + 2.0, bw, innerH, posCol); }
-                    } else if (v < 0.0) {
-                        double bw = innerW * ((0.0 - v) / span);
-                        if (bw < 1.5) { bw = 1.5; }
-                        if (zeroX - bw < cx + 1.5) { bw = zeroX - (cx + 1.5); }
-                        if (bw > 0.5) { canvas.FillRect(zeroX - bw, cy + 2.0, bw, innerH, negCol); }
-                    }
-                    canvas.DrawLine(zeroX, cy + 1.5, zeroX, cy + ch - 1.5, axisCol, 0.5, false);
-                    return;
-                }
-            }
-        }
-        if (barRatio > 0.0) {
-            double bw = innerW * barRatio;
-            if (bw < 2.0) { bw = 2.0; }
-            canvas.FillRect(cx + 1.5, cy + 2.0, bw, innerH, posCol);
-        }
-    }
-
-    // PDF 条件格式图标集矢量绘制（按 iconSetStyle 区分箭头/旗帜/符号/信号条/象限饼/状态灯）。
-    static void DrawPdfIconSet(PdfCanvas canvas, Sheet sh, int r, int c,
-        double x, double y, double h, int cfIcon) {
-        string style = "3TrafficLights1";
-        if (sh != null && sh.condFormats != null) {
-            for (int i = 0; i < sh.condFormats.Count; i = i + 1) {
-                CondFormatRule cr = sh.condFormats[i];
-                if (cr != null && cr.kind == CondRuleKind.IconSet && cr.Contains(r, c)) {
-                    if (cr.iconSetStyle != null && cr.iconSetStyle.Length > 0) { style = cr.iconSetStyle; }
-                    break;
-                }
-            }
-        }
-        bool bw = sh != null && sh.blackAndWhite;
-        PdfColor col = bw
-            ? (cfIcon >= 3 ? PdfColor.Black : (cfIcon == 2 ? PdfColor.FromRgb(110, 110, 110) : PdfColor.FromRgb(170, 170, 170)))
-            : (cfIcon >= 3 ? PdfColor.FromRgb(22, 163, 74) : (cfIcon == 2 ? PdfColor.FromRgb(234, 179, 8) : PdfColor.FromRgb(220, 38, 38)));
-        double sz = 5.6;
-        if (sz > h - 3.0) { sz = h - 3.0; }
-        if (sz < 3.6) { sz = 3.6; }
-        double ix = x + 2.4;
-        double iy = y + (h - sz) * 0.5;
-        double midX = ix + sz * 0.5;
-        double midY = iy + sz * 0.5;
-
-        if (style == "3Arrows") {
-            double[] xs = new double[3];
-            double[] ys = new double[3];
-            if (cfIcon >= 3) {
-                xs[0] = midX; ys[0] = iy;
-                xs[1] = ix + sz; ys[1] = iy + sz;
-                xs[2] = ix; ys[2] = iy + sz;
-            } else if (cfIcon == 2) {
-                xs[0] = ix; ys[0] = iy;
-                xs[1] = ix + sz; ys[1] = midY;
-                xs[2] = ix; ys[2] = iy + sz;
-            } else {
-                xs[0] = ix; ys[0] = iy;
-                xs[1] = ix + sz; ys[1] = iy;
-                xs[2] = midX; ys[2] = iy + sz;
-            }
-            canvas.FillStrokePolygon(xs, ys, 3, true, col, false, col, 0.0);
-            return;
-        }
-        if (style == "3Flags") {
-            canvas.DrawLine(ix + 1.0, iy, ix + 1.0, iy + sz, bw ? PdfColor.Black : PdfColor.FromRgb(71, 85, 105), 0.7, false);
-            double[] xs = new double[3];
-            double[] ys = new double[3];
-            xs[0] = ix + 1.2; ys[0] = iy;
-            xs[1] = ix + sz; ys[1] = iy + sz * 0.30;
-            xs[2] = ix + 1.2; ys[2] = iy + sz * 0.62;
-            canvas.FillStrokePolygon(xs, ys, 3, true, col, false, col, 0.0);
-            return;
-        }
-        if (style == "3Symbols") {
-            if (cfIcon >= 3) {
-                canvas.DrawLine(ix + 0.5, midY, midX - 0.3, iy + sz - 0.8, col, 1.0, false);
-                canvas.DrawLine(midX - 0.3, iy + sz - 0.8, ix + sz - 0.4, iy + 0.8, col, 1.0, false);
-            } else if (cfIcon == 2) {
-                canvas.DrawLine(midX, iy + 0.6, midX, iy + sz * 0.66, col, 1.1, false);
-                canvas.FillEllipse(midX - 0.6, iy + sz - 1.3, 1.2, 1.2, col);
-            } else {
-                canvas.DrawLine(ix + 0.8, iy + 0.8, ix + sz - 0.8, iy + sz - 0.8, col, 1.0, false);
-                canvas.DrawLine(ix + sz - 0.8, iy + 0.8, ix + 0.8, iy + sz - 0.8, col, 1.0, false);
-            }
-            return;
-        }
-        if (style == "5Rating") {
-            int filled = cfIcon >= 3 ? 5 : (cfIcon == 2 ? 3 : 1);
-            PdfColor dimCol = bw ? PdfColor.FromRgb(200, 200, 200) : PdfColor.FromRgb(203, 213, 225);
-            double barW = (sz - 1.6) / 5.0;
-            if (barW < 0.7) { barW = 0.7; }
-            for (int b = 0; b < 5; b = b + 1) {
-                double bh = sz * ((double)(b + 1) / 5.0);
-                canvas.FillRect(ix + (double)b * (barW + 0.35), iy + sz - bh, barW, bh, b < filled ? col : dimCol);
-            }
-            return;
-        }
-        if (style == "5Quarters") {
-            canvas.FillEllipse(ix, iy, sz, sz, bw ? PdfColor.FromRgb(220, 220, 220) : PdfColor.FromRgb(226, 232, 240));
-            if (cfIcon >= 3) {
-                canvas.FillEllipse(ix, iy, sz, sz, col);
-            } else if (cfIcon == 2) {
-                canvas.FillRect(ix, iy, sz * 0.5, sz, col);
-            } else {
-                canvas.FillRect(midX, iy, sz * 0.5, sz * 0.5, col);
-            }
-            return;
-        }
-        canvas.FillEllipse(ix, iy, sz, sz, col);
-    }
-
-    static void DrawCellSparkline(PdfCanvas canvas, Workbook wb, Sheet sh, int r, int c,
-        double cx, double cy, double cw, double ch) {
-        SparklineGroup grp;
-        SparklineItem it;
-        if (!sh.FindSparkline(r, c, out grp, out it)) { return; }
-        XlsxPdfExporter.DrawSparklineDirect(canvas, wb, sh, grp, it, cx, cy, cw, ch);
-    }
-
-    static void DrawSparklineDirect(PdfCanvas canvas, Workbook wb, Sheet sh,
-        SparklineGroup? grp, SparklineItem? it, double cx, double cy, double cw, double ch) {
-        if (grp == null || it == null) { return; }
-        List<double> vals;
-        List<bool> valid;
-        SparklineGroup.ExtractValues(wb, sh, it, out vals, out valid);
-        if (vals == null || vals.Count == 0) { return; }
-        int n = vals.Count;
-        int validCount = 0;
-        double minV = 0.0;
-        double maxV = 0.0;
-        int hiIdx = 0 - 1;
-        int loIdx = 0 - 1;
-        for (int i = 0; i < n; i = i + 1) {
-            if (!valid[i]) { continue; }
-            double v = vals[i];
-            if (validCount == 0) {
-                minV = v;
-                maxV = v;
-                hiIdx = i;
-                loIdx = i;
-            } else {
-                if (v > maxV) { maxV = v; hiIdx = i; }
-                if (v < minV) { minV = v; loIdx = i; }
-            }
-            validCount = validCount + 1;
-        }
-        if (validCount == 0) { return; }
-
-        double padX = 2.0;
-        double padY = 2.0;
-        double px = cx + padX;
-        double py = cy + padY;
-        double pw = cw - padX * 2.0;
-        double ph = ch - padY * 2.0;
-        if (pw <= 2.0 || ph <= 2.0) { return; }
-
-        bool bw = sh != null && sh.blackAndWhite;
-        PdfColor serCol = bw ? PdfColor.Black : PdfCanvas.ColorFromArgb(new Argb(grp.seriesColor), PdfColor.FromRgb(37, 99, 235));
-        PdfColor negCol = bw ? PdfColor.FromRgb(96, 96, 96) : PdfCanvas.ColorFromArgb(new Argb(grp.negativeColor), PdfColor.FromRgb(220, 38, 38));
-        PdfColor hiCol = bw ? PdfColor.Black : PdfCanvas.ColorFromArgb(new Argb(grp.highColor), PdfColor.FromRgb(22, 163, 74));
-        PdfColor loCol = bw ? PdfColor.FromRgb(128, 128, 128) : PdfCanvas.ColorFromArgb(new Argb(grp.lowColor), PdfColor.FromRgb(220, 38, 38));
-        PdfColor axisCol = bw ? PdfColor.FromRgb(128, 128, 128) : PdfColor.FromRgb(148, 163, 184);
-
-        canvas.PushClip(cx, cy, cw, ch);
-        if (grp.kind == SparklineKind.WinLoss) {
-            double midY = py + ph * 0.5;
-            if (grp.showAxis) {
-                canvas.DrawLine(px, midY, px + pw, midY, axisCol, 0.4, false);
-            }
-            double slotW = pw / (double)n;
-            double barW = slotW * 0.72;
-            if (barW < 0.8) { barW = 0.8; }
-            double barGap = (slotW - barW) * 0.5;
-            double halfH = ph * 0.44;
-            for (int i = 0; i < n; i = i + 1) {
-                if (!valid[i]) { continue; }
-                double v = vals[i];
-                if (v == 0.0) { continue; }
-                double bx = px + (double)i * slotW + barGap;
-                if (v > 0.0) {
-                    canvas.FillRect(bx, midY - halfH, barW, halfH, serCol);
-                } else {
-                    PdfColor cBar = grp.showNegative ? negCol : serCol;
-                    canvas.FillRect(bx, midY, barW, halfH, cBar);
-                }
-            }
-            canvas.PopClip();
-            return;
-        }
-
-        double loBound = minV;
-        double hiBound = maxV;
-        if (grp.kind == SparklineKind.Column) {
-            if (loBound > 0.0) { loBound = 0.0; }
-            if (hiBound < 0.0) { hiBound = 0.0; }
-        }
-        double span = hiBound - loBound;
-        if (span <= 0.0000001) { span = 1.0; }
-        double zeroY = py + ph - ((0.0 - loBound) / span) * ph;
-        if (zeroY < py) { zeroY = py; }
-        if (zeroY > py + ph) { zeroY = py + ph; }
-        if (grp.showAxis && loBound <= 0.0 && hiBound >= 0.0) {
-            canvas.DrawLine(px, zeroY, px + pw, zeroY, axisCol, 0.4, false);
-        }
-
-        if (grp.kind == SparklineKind.Column) {
-            double slotW = pw / (double)n;
-            double barW = slotW * 0.72;
-            if (barW < 0.8) { barW = 0.8; }
-            double barGap = (slotW - barW) * 0.5;
-            for (int i = 0; i < n; i = i + 1) {
-                if (!valid[i]) { continue; }
-                double v = vals[i];
-                double yVal = py + ph - ((v - loBound) / span) * ph;
-                double bx = px + (double)i * slotW + barGap;
-                double topY = yVal < zeroY ? yVal : zeroY;
-                double bh = Math.Abs(zeroY - yVal);
-                if (bh < 0.6) { bh = 0.6; }
-                PdfColor bc = serCol;
-                if (grp.showHigh && i == hiIdx) { bc = hiCol; }
-                else if (grp.showLow && i == loIdx) { bc = loCol; }
-                else if (grp.showNegative && v < 0.0) { bc = negCol; }
-                canvas.FillRect(bx, topY, barW, bh, bc);
-            }
-            canvas.PopClip();
-            return;
-        }
-
-        // Line sparkline
-        double lw = grp.lineWeight > 0.2 ? grp.lineWeight : 0.9;
-        double prevX = 0.0;
-        double prevY = 0.0;
-        bool hasPrev = false;
-        for (int i = 0; i < n; i = i + 1) {
-            if (!valid[i]) { hasPrev = false; continue; }
-            double ptX = n == 1 ? (px + pw * 0.5) : (px + ((double)i / (double)(n - 1)) * pw);
-            double ptY = py + ph - ((vals[i] - loBound) / span) * ph;
-            if (maxV == minV) { ptY = py + ph * 0.5; }
-            if (hasPrev) {
-                canvas.DrawLine(prevX, prevY, ptX, ptY, serCol, lw, false);
-            }
-            prevX = ptX;
-            prevY = ptY;
-            hasPrev = true;
-        }
-        for (int i = 0; i < n; i = i + 1) {
-            if (!valid[i]) { continue; }
-            bool isHi = grp.showHigh && i == hiIdx;
-            bool isLo = grp.showLow && i == loIdx;
-            bool isNeg = grp.showNegative && vals[i] < 0.0;
-            if (!grp.showMarkers && !isHi && !isLo && !isNeg) { continue; }
-            double ptX = n == 1 ? (px + pw * 0.5) : (px + ((double)i / (double)(n - 1)) * pw);
-            double ptY = py + ph - ((vals[i] - loBound) / span) * ph;
-            if (maxV == minV) { ptY = py + ph * 0.5; }
-            PdfColor mc = serCol;
-            if (isHi) { mc = hiCol; }
-            else if (isLo) { mc = loCol; }
-            else if (isNeg) { mc = negCol; }
-            double mr = (isHi || isLo) ? 1.6 : 1.2;
-            canvas.FillEllipse(ptX - mr, ptY - mr, mr * 2.0, mr * 2.0, mc);
-        }
-        canvas.PopClip();
-    }
-
-    static int ResolveTablePdfBg(Sheet sh, int row, int col) {
-        if (sh == null || sh.tables == null || sh.tables.Count == 0) { return 0; }
-        TableDef? tb = sh.FindTableAt(row, col);
-        if (tb == null) { return 0; }
-        TableStylePalette pal = TableStylePalette.Resolve(tb.styleInfo != null ? tb.styleInfo.name : "");
-        if (row == tb.HeaderRow()) { return pal.headerBg; }
-        if (row == tb.TotalsRow()) { return pal.totalsBg; }
-        if (tb.styleInfo == null || tb.styleInfo.showRowStripes) {
-            int dataIdx = row - (tb.range.minRow + tb.headerRowCount);
-            if (dataIdx >= 0 && (dataIdx % 2) == 0) { return pal.stripeOddBg; }
-        }
-        return 0;
-    }
-
-    static void FillCellBackground(PdfCanvas canvas, CellStyle? st,
-        double x, double y, double w, double h) {
-        if (st == null || w <= 0.0 || h <= 0.0) { return; }
-        if (st.fillGradient && !st.fillGradStart.IsNone() && !st.fillGradEnd.IsNone()) {
-            int steps = 16;
-            int r0 = st.fillGradStart.R();
-            int g0 = st.fillGradStart.G();
-            int b0 = st.fillGradStart.B();
-            int r1 = st.fillGradEnd.R();
-            int g1 = st.fillGradEnd.G();
-            int b1 = st.fillGradEnd.B();
-            bool vertical = (st.fillGradAngle >= 45.0 && st.fillGradAngle < 135.0)
-                || (st.fillGradAngle >= 225.0 && st.fillGradAngle < 315.0);
-            if (vertical) {
-                double stepH = h / (double)steps;
-                for (int i = 0; i < steps; i = i + 1) {
-                    double t = (double)i / (double)(steps - 1);
-                    int cr = XlsxPdfExporter.ClampByte((int)(r0 + (r1 - r0) * t + 0.5));
-                    int cg = XlsxPdfExporter.ClampByte((int)(g0 + (g1 - g0) * t + 0.5));
-                    int cb = XlsxPdfExporter.ClampByte((int)(b0 + (b1 - b0) * t + 0.5));
-                    double sy = y + i * stepH;
-                    double sh = (i == steps - 1) ? (y + h - sy) : (stepH + 0.05);
-                    canvas.FillRect(x, sy, w, sh, PdfColor.FromRgb(cr, cg, cb));
-                }
-            } else {
-                double stepW = w / (double)steps;
-                for (int i = 0; i < steps; i = i + 1) {
-                    double t = (double)i / (double)(steps - 1);
-                    int cr = XlsxPdfExporter.ClampByte((int)(r0 + (r1 - r0) * t + 0.5));
-                    int cg = XlsxPdfExporter.ClampByte((int)(g0 + (g1 - g0) * t + 0.5));
-                    int cb = XlsxPdfExporter.ClampByte((int)(b0 + (b1 - b0) * t + 0.5));
-                    double sx = x + i * stepW;
-                    double sw = (i == steps - 1) ? (x + w - sx) : (stepW + 0.05);
-                    canvas.FillRect(sx, y, sw, h, PdfColor.FromRgb(cr, cg, cb));
-                }
-            }
-            return;
-        }
-        if (st.fillPatternType != null && st.fillPatternType != ""
-            && st.fillPatternType != "none" && st.fillPatternType != "solid") {
-            PdfColor baseCol = PdfColor.White;
-            if (!st.fillColor.IsNone()) {
-                baseCol = PdfCanvas.ColorFromArgb(st.fillColor, PdfColor.White);
-            }
-            canvas.FillRect(x, y, w, h, baseCol);
-            PdfColor defFg = PdfColor.FromRgb(128, 128, 128);
-            PdfColor fg = defFg;
-            if (!st.fillFgColor.IsNone()) {
-                fg = PdfCanvas.ColorFromArgb(st.fillFgColor, defFg);
-            }
-            if ((x - x) != 0.0 || (y - y) != 0.0 || (w - w) != 0.0 || (h - h) != 0.0 || w <= 0.0 || h <= 0.0) {
-                return;
-            }
-            string pt = st.fillPatternType;
-            canvas.PushClip(x, y, w, h);
-            int maxSteps = 2000;
-            if (pt == "darkHorizontal" || pt == "lightHorizontal") {
-                double lw = pt == "lightHorizontal" ? 0.35 : 0.7;
-                int s = 0;
-                for (double py = y + 1.5; py < y + h && s < maxSteps; py = py + 3.0) {
-                    canvas.DrawLine(x, py, x + w, py, fg, lw, false);
-                    s = s + 1;
-                }
-            } else if (pt == "darkVertical" || pt == "lightVertical") {
-                double lw = pt == "lightVertical" ? 0.35 : 0.7;
-                int s = 0;
-                for (double px = x + 1.5; px < x + w && s < maxSteps; px = px + 3.0) {
-                    canvas.DrawLine(px, y, px, y + h, fg, lw, false);
-                    s = s + 1;
-                }
-            } else if (pt == "darkGrid" || pt == "lightGrid"
-                || pt == "darkTrellis" || pt == "lightTrellis") {
-                double lw = (pt == "lightGrid" || pt == "lightTrellis") ? 0.35 : 0.65;
-                int s1 = 0;
-                for (double py = y + 2.0; py < y + h && s1 < maxSteps; py = py + 4.0) {
-                    canvas.DrawLine(x, py, x + w, py, fg, lw, false);
-                    s1 = s1 + 1;
-                }
-                int s2 = 0;
-                for (double px = x + 2.0; px < x + w && s2 < maxSteps; px = px + 4.0) {
-                    canvas.DrawLine(px, y, px, y + h, fg, lw, false);
-                    s2 = s2 + 1;
-                }
-            } else if (pt == "darkUp" || pt == "lightUp") {
-                double lw = pt == "lightUp" ? 0.35 : 0.65;
-                int s = 0;
-                for (double d = 0.0; d <= w + h && s < maxSteps; d = d + 4.5) {
-                    canvas.DrawLine(x + d - h, y + h, x + d, y, fg, lw, false);
-                    s = s + 1;
-                }
-            } else if (pt == "darkDown" || pt == "lightDown") {
-                double lw = pt == "lightDown" ? 0.35 : 0.65;
-                int s = 0;
-                for (double d = 0.0 - h; d <= w && s < maxSteps; d = d + 4.5) {
-                    canvas.DrawLine(x + d, y, x + d + h, y + h, fg, lw, false);
-                    s = s + 1;
-                }
-            } else {
-                int sy = 0;
-                for (double py = y + 1.5; py < y + h && sy < 120; py = py + 3.0) {
-                    int sx = 0;
-                    for (double px = x + 1.5; px < x + w && sx < 120; px = px + 3.0) {
-                        canvas.FillRect(px - 0.35, py - 0.35, 0.7, 0.7, fg);
-                        sx = sx + 1;
-                    }
-                    sy = sy + 1;
-                }
-            }
-            canvas.PopClip();
-            return;
-        }
-        if (!st.fillColor.IsNone()) {
-            canvas.FillRect(x, y, w, h, PdfCanvas.ColorFromArgb(st.fillColor, PdfColor.White));
-        }
-    }
-
-    static int EffectiveStyleIdAt(Sheet sh, int r, int c) {
-        if (sh == null) { return 0; }
-        int sid = sh.GetStyleId(r, c);
-        if (sid > 0) { return sid; }
-        Row? ro = sh.GetRow(r);
-        if (ro != null && ro.styleId > 0) { return ro.styleId; }
-        Column? co = sh.GetColumn(c);
-        if (co != null && co.styleId > 0) { return co.styleId; }
-        return 0;
-    }
-
-    static CellStyle? CellStyleAt(Workbook wb, Sheet sh, int r, int c) {
-        int sid = XlsxPdfExporter.EffectiveStyleIdAt(sh, r, c);
-        if (sid <= 0) { return null; }
-        return wb.styles.Get(sid);
-    }
-
-    static void BuildMergeIndex(Sheet sh, int maxR, int maxC,
-        Dictionary<long, XlsxMergedSpan> map, List<XlsxMergedSpan> large) {
-        if (sh == null || sh.merges == null) { return; }
-        int indexedCells = 0;
-        for (int i = 0; i < sh.merges.Count; i = i + 1) {
-            RangeRef mr = sh.merges[i].Normalized();
-            if (mr.minRow > maxR || mr.minCol > maxC) { continue; }
-            XlsxMergedSpan sp = new XlsxMergedSpan(mr.minRow, mr.minCol, mr.maxRow, mr.maxCol);
-            int rr1 = mr.maxRow > maxR ? maxR : mr.maxRow;
-            int cc1 = mr.maxCol > maxC ? maxC : mr.maxCol;
-            long area = (long)(rr1 - mr.minRow + 1) * (long)(cc1 - mr.minCol + 1);
-            if (area <= 4096L && indexedCells + (int)area <= 100000) {
-                for (int r = mr.minRow; r <= rr1; r = r + 1) {
-                    for (int c = mr.minCol; c <= cc1; c = c + 1) {
-                        long k = ((long)r << 20) | (long)c;
-                        if (!map.ContainsKey(k)) {
-                            map.Add(k, sp);
-                            indexedCells = indexedCells + 1;
-                        }
-                    }
-                }
-            } else {
-                large.Add(sp);
-            }
-        }
-    }
-
-    static XlsxMergedSpan? FindMergeFast(Dictionary<long, XlsxMergedSpan> map,
-        List<XlsxMergedSpan> large, int r, int c) {
-        if (map != null && map.Count > 0) {
-            XlsxMergedSpan sp;
-            if (map.TryGetValue(((long)r << 20) | (long)c, out sp)) { return sp; }
-        }
-        if (large != null) {
-            for (int i = 0; i < large.Count; i = i + 1) {
-                XlsxMergedSpan sp = large[i];
-                if (r >= sp.minRow && r <= sp.maxRow && c >= sp.minCol && c <= sp.maxCol) {
-                    return sp;
-                }
-            }
-        }
-        return null;
-    }
-
-    public static string FormatCellDisplay(Workbook wb, Sheet sh, Cell cell) {
-        int sid = cell != null ? cell.styleId : 0;
-        return XlsxPdfExporter.FormatCellDisplayCached(wb, sh, cell, sid, null);
-    }
-
-    static string FormatCellDisplayCached(Workbook wb, Sheet sh, Cell cell, int effStyleId, FormatCodeCache? fmtCache) {
-        if (cell == null || cell.kind == CellValueKind.Blank) { return ""; }
-        if (cell.kind == CellValueKind.Text) {
-            string s = sh.strings.Get(cell.textId);
-            return s == null ? "" : s;
-        }
-        if (cell.kind == CellValueKind.Bool) {
-            return cell.flag ? "TRUE" : "FALSE";
-        }
-        if (cell.kind == CellValueKind.Error) {
-            if (sh != null) {
-                if (sh.printErrors == 1) { return ""; }
-                if (sh.printErrors == 2) { return "--"; }
-                if (sh.printErrors == 3) { return "#N/A"; }
-            }
-            return CellErrorText.Display(cell.err);
-        }
-        int sid = effStyleId > 0 ? effStyleId : cell.styleId;
-        if (wb != null && sid > 0) {
-            CellStyle st = wb.styles.Get(sid);
-            if (st != null && st.numberFormat != null && st.numberFormat != "") {
-                return fmtCache != null ? fmtCache.Format(cell.number, st.numberFormat) : FormatCode.Format(cell.number, st.numberFormat);
-            }
-        }
-        double v = cell.number;
-        if (v != v) {
-            if (sh != null) {
-                if (sh.printErrors == 1) { return ""; }
-                if (sh.printErrors == 2) { return "--"; }
-                if (sh.printErrors == 3) { return "#N/A"; }
-            }
-            return "#NUM!";
-        }
-        if (v >= 9.2e18 || v <= -9.2e18) { return v.ToString(); }
-        if (v == (long)v && v > -1.0e15 && v < 1.0e15) {
-            return ((long)v).ToString();
-        }
-        string enc = NumText.Encode(v);
-        if (enc != "") { return enc; }
-        return v.ToString();
-    }
 }

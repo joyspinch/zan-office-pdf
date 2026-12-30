@@ -1291,59 +1291,9 @@ public static partial class DocxPdfExporter {
         if (colCount > 64) { colCount = 64; }
 
         double boxW = flow.colW;
-        double[] colW = new double[colCount];
         double totalW = 0.0;
-        // 无 tblGrid 时从单元格 tc.width 推导每列宽度，仍缺失时才回退等分。
-        double[] cellHintW = new double[colCount];
-        if (tbl.grid.Count < colCount) {
-            for (int r = 0; r < tbl.rows.Count; r = r + 1) {
-                int gc = 0;
-                DocTableRow dr = tbl.rows[r];
-                for (int ci = 0; ci < dr.cells.Count && gc < colCount; ci = ci + 1) {
-                    DocTableCell dc = dr.cells[ci];
-                    int sp = dc.span > 0 ? dc.span : 1;
-                    if (sp == 1 && cellHintW[gc] <= 0.0) {
-                        if (dc.width > 0) {
-                            cellHintW[gc] = Units.PointsFromTwips(dc.width);
-                        } else if (dc.widthPct > 0) {
-                            cellHintW[gc] = boxW * (dc.widthPct / 5000.0);
-                        }
-                    }
-                    gc = gc + sp;
-                }
-            }
-        }
-        for (int c = 0; c < colCount; c = c + 1) {
-            double wPt = c < tbl.grid.Count && tbl.grid[c] > 0
-                ? Units.PointsFromTwips(tbl.grid[c])
-                : (cellHintW[c] > 0.0 ? cellHintW[c] : (boxW / colCount));
-            colW[c] = wPt;
-            totalW = totalW + wPt;
-        }
-        if (totalW > boxW && totalW > 0.0) {
-            double scale = boxW / totalW;
-            totalW = 0.0;
-            for (int c = 0; c < colCount; c = c + 1) {
-                colW[c] = colW[c] * scale;
-                totalW = totalW + colW[c];
-            }
-        }
         double tableOffX = 0.0;
-        if (tbl.jc == "center" && totalW < boxW) {
-            tableOffX = (boxW - totalW) * 0.5;
-        } else if (tbl.jc == "right" && totalW < boxW) {
-            tableOffX = boxW - totalW;
-        } else if ((tbl.jc == "" || tbl.jc == "left") && tbl.indentTwips != 0) {
-            tableOffX = Units.PointsFromTwips(tbl.indentTwips);
-            if (tableOffX > 0.0 && totalW + tableOffX > boxW && boxW - tableOffX >= 24.0) {
-                double scInd = (boxW - tableOffX) / totalW;
-                totalW = 0.0;
-                for (int c = 0; c < colCount; c = c + 1) {
-                    colW[c] = colW[c] * scInd;
-                    totalW = totalW + colW[c];
-                }
-            }
-        }
+        double[] colW = ComputeTableColumnWidths(tbl, colCount, boxW, out totalW, out tableOffX);
 
         double padX = tbl.cellMarginX > 0 ? Units.PointsFromTwips(tbl.cellMarginX) : 4.0;
         double padR = tbl.cellMarginRight >= 0 ? Units.PointsFromTwips(tbl.cellMarginRight) : padX;
@@ -2169,5 +2119,62 @@ public static partial class DocxPdfExporter {
         if (name == "red") { return PdfColor.FromRgb(255, 160, 160); }
         if (name == "blue") { return PdfColor.FromRgb(170, 200, 255); }
         return PdfColor.FromRgb(235, 235, 180);
+    }
+
+    private static double[] ComputeTableColumnWidths(DocTable tbl, int colCount, double boxW, out double totalW, out double tableOffX) {
+        double[] colW = new double[colCount];
+        totalW = 0.0;
+        tableOffX = 0.0;
+        // 无 tblGrid 时从单元格 tc.width 推导每列宽度，仍缺失时才回退等分。
+        double[] cellHintW = new double[colCount];
+        if (tbl.grid.Count < colCount) {
+            for (int r = 0; r < tbl.rows.Count; r = r + 1) {
+                int gc = 0;
+                DocTableRow dr = tbl.rows[r];
+                for (int ci = 0; ci < dr.cells.Count && gc < colCount; ci = ci + 1) {
+                    DocTableCell dc = dr.cells[ci];
+                    int sp = dc.span > 0 ? dc.span : 1;
+                    if (sp == 1 && cellHintW[gc] <= 0.0) {
+                        if (dc.width > 0) {
+                            cellHintW[gc] = Units.PointsFromTwips(dc.width);
+                        } else if (dc.widthPct > 0) {
+                            cellHintW[gc] = boxW * (dc.widthPct / 5000.0);
+                        }
+                    }
+                    gc = gc + sp;
+                }
+            }
+        }
+        for (int c = 0; c < colCount; c = c + 1) {
+            double wPt = c < tbl.grid.Count && tbl.grid[c] > 0
+                ? Units.PointsFromTwips(tbl.grid[c])
+                : (cellHintW[c] > 0.0 ? cellHintW[c] : (boxW / colCount));
+            colW[c] = wPt;
+            totalW = totalW + wPt;
+        }
+        if (totalW > boxW && totalW > 0.0) {
+            double scale = boxW / totalW;
+            totalW = 0.0;
+            for (int c = 0; c < colCount; c = c + 1) {
+                colW[c] = colW[c] * scale;
+                totalW = totalW + colW[c];
+            }
+        }
+        if (tbl.jc == "center" && totalW < boxW) {
+            tableOffX = (boxW - totalW) * 0.5;
+        } else if (tbl.jc == "right" && totalW < boxW) {
+            tableOffX = boxW - totalW;
+        } else if ((tbl.jc == "" || tbl.jc == "left") && tbl.indentTwips != 0) {
+            tableOffX = Units.PointsFromTwips(tbl.indentTwips);
+            if (tableOffX > 0.0 && totalW + tableOffX > boxW && boxW - tableOffX >= 24.0) {
+                double scInd = (boxW - tableOffX) / totalW;
+                totalW = 0.0;
+                for (int c = 0; c < colCount; c = c + 1) {
+                    colW[c] = colW[c] * scInd;
+                    totalW = totalW + colW[c];
+                }
+            }
+        }
+        return colW;
     }
 }
