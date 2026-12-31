@@ -1,0 +1,207 @@
+using System;
+using System.Collections.Generic;
+using Zan.Pdf;
+using Zan.Office.Core;
+
+namespace Zan.Office.Pdf;
+
+// Xlsx 与 Pptx PDF 图表导出共用的坐标映射、调色板、3D 饼图扇面、雷达底网与堆积面积多边形原语。
+internal static class PdfChartPrimitives {
+    public static double AxisFrac(double v, double lo, double hi, double logBase, bool reversed) {
+        double frac = 0.0;
+        if (logBase >= 2.0 && logBase <= 1000.0 && lo > 0.0 && hi > lo) {
+            double lv = v > 0.0 ? v : lo;
+            double lMin = Math.Log(lo);
+            double lMax = Math.Log(hi);
+            double span = lMax - lMin;
+            frac = span > 0.0 ? (Math.Log(lv) - lMin) / span : 0.0;
+        } else {
+            double span = hi - lo;
+            frac = span > 0.0 ? (v - lo) / span : 0.0;
+        }
+        if (frac < 0.0) { frac = 0.0; }
+        if (frac > 1.0) { frac = 1.0; }
+        return reversed ? (1.0 - frac) : frac;
+    }
+
+    public static bool LogRange(double minPos, double maxPos, double logBase,
+        out double lo, out double hi, out int eMin, out int eMax) {
+        lo = 1.0; hi = logBase; eMin = 0; eMax = 1;
+        if (!(logBase >= 2.0 && logBase <= 1000.0) || !(minPos > 0.0) || !(maxPos >= minPos)) { return false; }
+        double lb = Math.Log(logBase);
+        if (lb <= 0.0) { return false; }
+        eMin = (int)Math.Floor(Math.Log(minPos) / lb + 1e-9);
+        eMax = (int)Math.Ceiling(Math.Log(maxPos) / lb - 1e-9);
+        if (eMax <= eMin) { eMax = eMin + 1; }
+        if (eMax - eMin > 16) { eMin = eMax - 16; }
+        lo = Math.Pow(logBase, (double)eMin);
+        hi = Math.Pow(logBase, (double)eMax);
+        return hi > lo && lo > 0.0;
+    }
+
+    public static void BuildPalette(bool bw, int count, out PdfColor[] palette, out PdfColor[] softPalette) {
+        int palLen = count > 11 ? count : 11;
+        palette = new PdfColor[palLen];
+        softPalette = new PdfColor[palLen];
+        if (bw) {
+            int[] grays = new int[11];
+            grays[0] = 32; grays[1] = 84; grays[2] = 136; grays[3] = 56;
+            grays[4] = 164; grays[5] = 108; grays[6] = 44; grays[7] = 122;
+            grays[8] = 150; grays[9] = 70; grays[10] = 178;
+            for (int pi = 0; pi < palLen; pi = pi + 1) {
+                int g = grays[pi % 11];
+                palette[pi] = PdfColor.FromRgb(g, g, g);
+                int sg = 180 + (g / 4);
+                if (sg > 236) { sg = 236; }
+                softPalette[pi] = PdfColor.FromRgb(sg, sg, sg);
+            }
+            return;
+        }
+        int[] baseHex = new int[11];
+        baseHex[0] = 0xFF4472C4; baseHex[1] = 0xFFDF621C; baseHex[2] = 0xFF098375;
+        baseHex[3] = 0xFF8454C9; baseHex[4] = 0xFFAC385C; baseHex[5] = 0xFFB48400;
+        baseHex[6] = 0xFF408FCA; baseHex[7] = 0xFF854324; baseHex[8] = 0xFF819A30;
+        baseHex[9] = 0xFF4F476E; baseHex[10] = 0xFF256571;
+        for (int pi = 0; pi < palLen; pi = pi + 1) {
+            PdfColor c = PdfCanvas.ColorFromArgb(new Argb(baseHex[pi % 11]), PdfColor.FromRgb(68, 114, 196));
+            palette[pi] = c;
+            softPalette[pi] = new PdfColor(0.72 + 0.28 * c.R, 0.72 + 0.28 * c.G, 0.72 + 0.28 * c.B);
+        }
+    }
+
+    public static void ComputePie3DGeometry(double rad, double cy, int rotX, double minDepth, double maxDepth,
+        out double ry, out double depth, out double cyTop) {
+        int rotXClamped = rotX > 0 ? rotX : 30;
+        if (rotXClamped < 10) { rotXClamped = 10; }
+        if (rotXClamped > 80) { rotXClamped = 80; }
+        double rotRad = (double)rotXClamped * 3.141592653589793 / 180.0;
+        double tilt = Math.Sin(rotRad) * 1.15;
+        if (tilt < 0.35) { tilt = 0.35; }
+        if (tilt > 0.85) { tilt = 0.85; }
+        ry = rad * tilt;
+        double dFactor = Math.Cos(rotRad) * 0.28;
+        if (dFactor < 0.12) { dFactor = 0.12; }
+        depth = Math.Max(minDepth, Math.Min(maxDepth, rad * dFactor));
+        cyTop = cy - depth * 0.35;
+    }
+
+    public static void DrawPie3DSkirt(PdfCanvas canvas, double cx, double cyTop, double rad, double ry,
+        double depth, double startAng, List<double> values, List<bool>? missing, double total,
+        PdfColor[] palette, double segStep) {
+        double[] qx = new double[4];
+        double[] qy = new double[4];
+        double skirtAng = startAng;
+        for (int i = 0; i < values.Count; i = i + 1) {
+            if (missing != null && i < missing.Count && missing[i]) { continue; }
+            double v = values[i];
+            if (!(v == v) || (v - v != 0.0) || v <= 0.0 || v >= 1e308) { continue; }
+            double sweep = (v / total) * 6.28318530718;
+            if (!(sweep == sweep) || (sweep - sweep != 0.0) || sweep <= 0.0) { continue; }
+            if (sweep > 6.28318530718) { sweep = 6.28318530718; }
+            PdfColor baseC = palette[i % palette.Length];
+            PdfColor darkC = new PdfColor(baseC.R * 0.68, baseC.G * 0.68, baseC.B * 0.68);
+            int segs = (int)(sweep / segStep) + 2;
+            if (segs < 4) { segs = 4; }
+            if (segs > 72) { segs = 72; }
+            for (int s = 0; s < segs; s = s + 1) {
+                double a0 = skirtAng + sweep * ((double)s / (double)segs);
+                double a1 = skirtAng + sweep * ((double)(s + 1) / (double)segs);
+                if (Math.Sin((a0 + a1) * 0.5) <= 0.0) { continue; }
+                qx[0] = cx + rad * Math.Cos(a0);
+                qy[0] = cyTop + ry * Math.Sin(a0);
+                qx[1] = cx + rad * Math.Cos(a1);
+                qy[1] = cyTop + ry * Math.Sin(a1);
+                qx[2] = qx[1];
+                qy[2] = qy[1] + depth;
+                qx[3] = qx[0];
+                qy[3] = qy[0] + depth;
+                canvas.FillStrokePolygon(qx, qy, 4, true, darkC, false, darkC, 0.0);
+            }
+            skirtAng = skirtAng + sweep;
+        }
+    }
+
+    public static void DrawPieFans(PdfCanvas canvas, double cx, double cyTop, double rad, double ry,
+        double startAng, List<double> values, List<bool>? missing, double total, PdfColor[] palette) {
+        int capacity = (int)(6.28318530718 / 0.18) + 4;
+        double[] xs = new double[capacity];
+        double[] ys = new double[capacity];
+        xs[0] = cx;
+        ys[0] = cyTop;
+        double ang = startAng;
+        for (int i = 0; i < values.Count; i = i + 1) {
+            if (missing != null && i < missing.Count && missing[i]) { continue; }
+            double v = values[i];
+            if (!(v == v) || (v - v != 0.0) || v <= 0.0 || v >= 1e308) { continue; }
+            double sweep = (v / total) * 6.28318530718;
+            if (!(sweep == sweep) || (sweep - sweep != 0.0) || sweep <= 0.0) { continue; }
+            if (sweep > 6.28318530718) { sweep = 6.28318530718; }
+            int segs = (int)(sweep / 0.18) + 2;
+            if (segs < 4) { segs = 4; }
+            if (segs + 2 > capacity) { segs = capacity - 2; }
+            for (int s = 0; s <= segs; s = s + 1) {
+                double a = ang + sweep * ((double)s / (double)segs);
+                xs[s + 1] = cx + rad * Math.Cos(a);
+                ys[s + 1] = cyTop + ry * Math.Sin(a);
+            }
+            canvas.FillStrokePolygon(xs, ys, segs + 2, true, palette[i % palette.Length], true, PdfColor.White, 0.7);
+            ang = ang + sweep;
+        }
+    }
+
+    public static void DrawRadarGrid(PdfCanvas canvas, double rcx, double rcy, double radR, int n,
+        PdfColor ringCol, PdfColor spokeCol, double spokeWidth, out double[] dx, out double[] dy) {
+        dx = new double[n];
+        dy = new double[n];
+        for (int k = 0; k < n; k = k + 1) {
+            double ang = -1.57079632679 + (6.28318530718 * (double)k) / (double)n;
+            dx[k] = Math.Cos(ang);
+            dy[k] = Math.Sin(ang);
+        }
+        int ringStep = n > 256 ? Math.Max(1, n / 128) : 1;
+        int ringPts = (n + ringStep - 1) / ringStep;
+        double[] rxs = new double[ringPts];
+        double[] rys = new double[ringPts];
+        for (int ring = 1; ring <= 3; ring = ring + 1) {
+            double rr = radR * ((double)ring / 3.0);
+            int rp = 0;
+            for (int k = 0; k < n && rp < ringPts; k = k + ringStep) {
+                rxs[rp] = rcx + rr * dx[k];
+                rys[rp] = rcy + rr * dy[k];
+                rp = rp + 1;
+            }
+            if (rp >= 3) {
+                canvas.FillStrokePolygon(rxs, rys, rp, false, PdfColor.White, true, ringCol, 0.5);
+            }
+        }
+        int spokeStep = Math.Max(1, (n + 63) / 64);
+        for (int k = 0; k < n; k = k + spokeStep) {
+            canvas.DrawLine(rcx, rcy, rcx + radR * dx[k], rcy + radR * dy[k], spokeCol, spokeWidth, false);
+        }
+    }
+
+    public static void DrawStackedArea(PdfCanvas canvas, double px, double py, double pw, double bottomY, double spanH,
+        int n, int seriesCount, double[][] stackedCum, double baseVal, double yMin, double yMax,
+        bool valReversed, bool catReversed, PdfColor[] palette, PdfColor[] softPalette, double lineWidth) {
+        double[] pxs = new double[n * 2];
+        double[] pys = new double[n * 2];
+        for (int si = 0; si < seriesCount; si = si + 1) {
+            for (int i = 0; i < n; i = i + 1) {
+                double xf = n == 1 ? 0.5 : ((double)i / (double)(n - 1));
+                if (catReversed) { xf = 1.0 - xf; }
+                double xv = px + pw * xf;
+                double topV = stackedCum[si][i];
+                double botV = si > 0 ? stackedCum[si - 1][i] : baseVal;
+                pxs[i] = xv;
+                pys[i] = bottomY - PdfChartPrimitives.AxisFrac(topV, yMin, yMax, 0.0, valReversed) * spanH;
+                int bi = n * 2 - 1 - i;
+                pxs[bi] = xv;
+                pys[bi] = bottomY - PdfChartPrimitives.AxisFrac(botV, yMin, yMax, 0.0, valReversed) * spanH;
+            }
+            canvas.FillStrokePolygon(pxs, pys, n * 2, true, softPalette[si % softPalette.Length], false, PdfColor.White, 0.0);
+            for (int i = 1; i < n; i = i + 1) {
+                canvas.DrawLine(pxs[i - 1], pys[i - 1], pxs[i], pys[i], palette[si % palette.Length], lineWidth, false);
+            }
+        }
+    }
+}
