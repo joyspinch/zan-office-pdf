@@ -1696,34 +1696,34 @@ public class PdfCanvas {
         while (pos < n) {
             int hit = stream.IndexOf(needle, pos);
             if (hit < 0) {
-                sb.Append(stream.Substring(pos));
+                sb.Append(new StringView((nint)stream + (nint)pos, n - pos));
                 break;
             }
             // 确保精确匹配字体标签前缀（避免 /FT1 误命中 /FT10）
             bool boundaryOk = hit == 0 || stream[hit - 1] == 10 || stream[hit - 1] == 32;
             if (!boundaryOk) {
-                sb.Append(stream.Substring(pos, hit - pos + 1));
+                sb.Append(new StringView((nint)stream + (nint)pos, hit - pos + 1));
                 pos = hit + 1;
                 continue;
             }
             int tfEnd = stream.IndexOf(" Tf\n", hit);
             int etEnd = tfEnd >= 0 ? stream.IndexOf("ET\n", tfEnd) : -1;
             if (tfEnd < 0 || etEnd < 0) {
-                sb.Append(stream.Substring(pos, hit - pos + needle.Length));
+                sb.Append(new StringView((nint)stream + (nint)pos, hit - pos + needle.Length));
                 pos = hit + needle.Length;
                 continue;
             }
-            sb.Append(stream.Substring(pos, hit - pos));
+            sb.Append(new StringView((nint)stream + (nint)pos, hit - pos));
             sb.Append("/F6 ");
             int afterTag = hit + needle.Length;
             int lt = stream.IndexOf("\n<", tfEnd);
             int gt = (lt >= 0 && lt < etEnd) ? stream.IndexOf("> Tj\n", lt + 2) : -1;
             if (lt < 0 || gt < 0 || gt > etEnd) {
-                sb.Append(stream.Substring(afterTag, etEnd + 3 - afterTag));
+                sb.Append(new StringView((nint)stream + (nint)afterTag, etEnd + 3 - afterTag));
                 pos = etEnd + 3;
                 continue;
             }
-            sb.Append(stream.Substring(afterTag, lt + 2 - afterTag));
+            sb.Append(new StringView((nint)stream + (nint)afterTag, lt + 2 - afterTag));
             // 把 4 位十六进制 GID 序列经 gidToCp 转译为 UTF-16BE（适配 /F6 UniGB-UTF16-H）
             int hx = lt + 2;
             while (hx + 3 < gt) {
@@ -1741,7 +1741,7 @@ public class PdfCanvas {
                 PdfTextEncoding.AppendUtf16BeHex(sb, cp);
                 hx = hx + 4;
             }
-            sb.Append(stream.Substring(gt, etEnd + 3 - gt));
+            sb.Append(new StringView((nint)stream + (nint)gt, etEnd + 3 - gt));
             pos = etEnd + 3;
         }
         return sb.ToString();
