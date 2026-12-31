@@ -154,7 +154,7 @@ public class PdfTtfFontData {
                 int s1 = seenSlots[i];
                 if (s1 != 0) {
                     int g = s1 - 1;
-                    int h = (g * 2654435761) & newMask;
+                    int h = unchecked((int)(((ulong)(uint)g * 2654435761UL) & (ulong)newMask));
                     while (nextSlots[h] != 0) { h = (h + 1) & newMask; }
                     nextSlots[h] = s1;
                 }
@@ -163,7 +163,7 @@ public class PdfTtfFontData {
             seenCap = newCap;
         }
         int mask = seenCap - 1;
-        int slot = (gid * 2654435761) & mask;
+        int slot = unchecked((int)(((ulong)(uint)gid * 2654435761UL) & (ulong)mask));
         int entry = gid + 1;
         while (true) {
             int cur = seenSlots[slot];
